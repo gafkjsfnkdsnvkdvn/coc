@@ -1,0 +1,1150 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scarlet Agony: статистика клана</title>
+<link rel="icon" href="badge.png">
+<style>
+:root {
+  --bg: #f6f5f1; --card: #ffffff; --ink: #1d1c1a; --muted: #6e6b64; --faint: #9a968c; --line: #e8e5dc; --soft: #f3f1eb;
+  --accent: #c96442; --accent-soft: #fbeee8; --blue: #5b8ec2; --blue-soft: #eaf1f9;
+  --good: #2e7d32; --good-soft: #e8f3e8; --warn: #b5650f; --warn-soft: #fbf0e2; --bad: #c0392b; --bad-soft: #fbe9e7;
+  --gold: #c9a227; --star: #d4a017; --silver: #9aa3ad; --bronze: #b0794a; --legend: #6f4fbf; --legend-soft: #efeafb;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Inter", "Helvetica Neue", Arial, "Noto Sans CJK SC", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+  --serif: ui-serif, "New York", Georgia, "Lora", "Noto Serif CJK SC", serif;
+  --r: 12px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.45;
+  -webkit-font-smoothing: antialiased; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+[hidden] { display: none !important; }
+button, select, input { font: inherit; color: inherit; }
+
+/* шапка */
+.top { position: sticky; top: 0; z-index: 10; background: rgba(246,245,241,.94); backdrop-filter: saturate(1.4) blur(8px); border-bottom: 1px solid var(--line); }
+.top-in { max-width: 1360px; margin: 0 auto; padding: 12px 28px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; margin-right: auto; }
+.brand img { width: 40px; height: 40px; object-fit: contain; }
+.brand .bt { font-family: var(--serif); font-size: 21px; line-height: 1.1; white-space: nowrap; }
+.brand .bs { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.tabs { display: flex; gap: 2px; background: var(--soft); border: 1px solid var(--line); border-radius: 10px; padding: 3px; max-width: 100%; overflow-x: auto; }
+.tab-btn { border: 0; background: transparent; padding: 7px 14px; border-radius: 8px; cursor: pointer; color: var(--muted); font-weight: 500; white-space: nowrap; }
+.tab-btn:hover { color: var(--ink); }
+.tab-btn[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.tab-btn.cwl[aria-selected="true"] { color: var(--accent); }
+.actions { display: flex; align-items: center; gap: 8px; }
+.actions select { padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); }
+.btn { border: 1px solid var(--line); background: var(--card); padding: 7px 14px; border-radius: 9px; cursor: pointer; font-weight: 500; white-space: nowrap; }
+.btn.primary, .btn.sel { background: var(--ink); color: #fff; border-color: var(--ink); }
+.btn.sm { padding: 4px 10px; font-size: 12.5px; border-radius: 8px; }
+.btn:disabled { opacity: .5; cursor: default; }
+.msg { max-width: 1360px; margin: 0 auto; padding: 8px 28px 0; font-size: 13px; }
+.msg.ok { color: var(--good); } .msg.err { color: var(--bad); } .msg.busy { color: var(--muted); }
+
+main { max-width: 1360px; margin: 0 auto; padding: 20px 28px 8px; }
+.tab { display: none; }
+.tab.on { display: block; }
+.print-title, .print-head { display: none; }
+
+/* общие блоки */
+.sec { margin: 0 0 30px; }
+.sec-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 10px; }
+.sec-h h2 { font-size: 18px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
+.sec-h .hint { color: var(--muted); font-size: 12.5px; }
+.lead { color: var(--muted); font-size: 13px; margin: -4px 0 12px; max-width: 80em; }
+.lead b { color: var(--ink); font-weight: 600; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0 0 22px; }
+.kpi { padding: 14px 16px; }
+.kpi .k { color: var(--muted); font-size: 12px; font-weight: 500; }
+.kpi .v { font-family: var(--serif); font-size: 26px; line-height: 1.15; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.kpi .v.small { font-family: var(--sans); font-size: 14px; color: var(--muted); margin-top: 8px; line-height: 1.3; }
+.kpi .s { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.kpi input { width: 84px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+.kpi .row { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.empty { padding: 18px; color: var(--muted); font-size: 13px; }
+.callout { padding: 12px 16px; margin: 0 0 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-color: #efc9c1; background: #fffaf8; }
+.callout b { color: var(--bad); margin-right: 4px; }
+.callout .watch { flex-basis: 100%; color: var(--muted); font-size: 12.5px; }
+.live-note { padding: 10px 14px; margin: 0 0 12px; background: var(--blue-soft); border-color: #cfe0f1; color: #2f5f8f; font-size: 13px; }
+.live-note b { color: #234a72; }
+#cwl-defense { scroll-margin-top: 84px; }
+body.print .tab.skip { display: none !important; }
+
+/* таблицы */
+.tw { overflow-x: auto; }
+table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.t th { font-size: 11.5px; font-weight: 600; color: var(--muted); text-align: right; padding: 9px 8px; background: var(--soft);
+  border-bottom: 1px solid var(--line); white-space: normal; vertical-align: bottom; line-height: 1.25; }
+.t td { padding: 9px 8px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+.t tr:last-child td { border-bottom: 0; }
+.t tbody tr:hover td { background: #fbfaf7; }
+.t th:first-child { border-top-left-radius: var(--r); } .t th:last-child { border-top-right-radius: var(--r); }
+.t .l { text-align: left; }
+.t .c { text-align: center; }
+.t td.name { font-weight: 600; max-width: 15em; overflow: hidden; text-overflow: ellipsis; }
+.t td.sticky, .t th.sticky { position: sticky; left: 0; z-index: 1; background: var(--card); }
+.t th.sticky { background: var(--soft); z-index: 2; }
+.t tr.us td { background: var(--accent-soft) !important; font-weight: 600; }
+.t tr.grp td { background: var(--soft) !important; font-weight: 600; text-align: left; color: var(--muted); font-size: 12px; padding-top: 7px; padding-bottom: 7px; }
+.t td.wrap { white-space: normal; min-width: 13.5em; }
+.t td.opp { color: var(--faint); font-weight: 400; max-width: 11em; overflow: hidden; text-overflow: ellipsis; }
+.pos { color: var(--good); } .neg { color: var(--bad); } .wrn { color: var(--warn); } .mut { color: var(--faint); }
+.medal { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; font-size: 12px; font-weight: 700; color: #fff; }
+.medal.p { color: var(--muted); font-weight: 600; }
+.m1 { background: var(--gold); } .m2 { background: var(--silver); } .m3 { background: var(--bronze); }
+.chip { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; line-height: 1; vertical-align: middle; border: 1px solid transparent; }
+.chip.good { background: var(--good-soft); color: var(--good); }
+.chip.warn { background: var(--warn-soft); color: var(--warn); }
+.chip.bad { background: var(--bad-soft); color: var(--bad); }
+.chip.neutral { background: var(--soft); color: var(--ink); }
+.chip.muted { background: var(--soft); color: var(--faint); }
+.chip.blue { background: var(--blue-soft); color: var(--blue); }
+.chip.leg { background: var(--legend-soft); color: var(--legend); }
+.chip.gold { background: #f3e2a6; color: #6b5200; }
+.chip.solid-good { background: var(--good); color: #fff; }
+.chip.solid-bad { background: var(--bad); color: #fff; }
+.chip.reliable { background: #eef7ee; color: var(--good); border-color: #b7dcb9; }
+.chip.dashed { background: transparent; color: var(--faint); border: 1px dashed #cfc9bb; }
+.tags { display: flex; gap: 4px; flex-wrap: wrap; }
+.verdict { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 5px; white-space: nowrap; }
+.tag.good { background: var(--good-soft); color: var(--good); } .tag.warn { background: var(--warn-soft); color: var(--warn); }
+.tag.bad { background: var(--bad-soft); color: var(--bad); } .tag.muted { background: var(--soft); color: var(--faint); }
+.stars { letter-spacing: 1px; font-size: 13px; white-space: nowrap; }
+.stars .f { color: var(--star); } .stars .e { color: #e3ddcf; }
+.bar { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.bar .tr { width: 64px; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; display: inline-block; }
+.bar .tr i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.bar .tr i.b { background: var(--blue); } .bar .tr i.g { background: var(--star); } .bar .tr i.l { background: var(--legend); } .bar .tr i.n { background: var(--bad); opacity: .6; }
+.bb { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.bb .tr { position: relative; width: 84px; height: 8px; background: var(--soft); border-radius: 4px; display: inline-block; }
+.bb .tr::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: #cfc9bb; }
+.bb .tr i { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.bb .tr i.p { left: 50%; background: var(--good); } .bb .tr i.n { right: 50%; background: var(--bad); opacity: .75; }
+.cells { display: inline-flex; gap: 3px; vertical-align: middle; }
+.cells > span { width: 20px; height: 22px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; flex: none; }
+.cells.head > span { height: 14px; font-size: 10.5px; font-weight: 600; color: var(--faint); }
+.cells .gold { background: #f3e2a6; color: #6b5200; }
+.cells .neutral { background: #ebe7dc; color: #3b3a36; }
+.cells .good { background: var(--good-soft); color: var(--good); }
+.cells .solid-good { background: var(--good); color: #fff; }
+.cells .warn { background: var(--warn-soft); color: var(--warn); }
+.cells .bad { background: var(--bad-soft); color: var(--bad); }
+.cells .solid-bad { background: var(--bad); color: #fff; }
+.cells .muted { background: var(--soft); color: var(--faint); }
+.cells .wait { border: 1px dashed #cfc9bb; color: var(--faint); }
+.cells .out { border: 1px solid var(--line); background: transparent; }
+.cell-legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin: 8px 2px 0; }
+.cell-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.cell-legend .cells > span { width: 18px; height: 18px; font-size: 11px; border-radius: 4px; }
+.th-sub { display: block; margin-top: 4px; }
+
+/* лучший игрок месяца */
+.hero { display: grid; grid-template-columns: 1.55fr 1fr; overflow: hidden; margin: 0 0 14px; background: linear-gradient(120deg, #fff6ee 0%, #ffffff 62%); }
+.hero-main { padding: 24px 26px; display: flex; gap: 22px; align-items: center; }
+.crown { flex: none; width: 92px; height: 92px; }
+.hero .lbl { color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.hero .nm { font-family: var(--serif); font-size: 34px; line-height: 1.1; margin: 4px 0 6px; overflow-wrap: anywhere; }
+.hero .sub { color: var(--muted); font-size: 13px; }
+.hero-stats { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 14px; align-items: flex-end; }
+.hs .v { font-family: var(--serif); font-size: 22px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.hs.big .v { font-size: 34px; color: var(--accent); }
+.hs .k { color: var(--muted); font-size: 11.5px; }
+.podium { border-left: 1px solid var(--line); padding: 20px 22px; display: flex; flex-direction: column; justify-content: center; gap: 10px; background: rgba(255,255,255,.6); }
+.podium .row { display: grid; grid-template-columns: 24px 1fr auto auto; align-items: center; gap: 12px; }
+.podium .pn { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.podium .pv { font-variant-numeric: tabular-nums; font-weight: 600; }
+.podium .pg { font-variant-numeric: tabular-nums; color: var(--faint); font-size: 12.5px; min-width: 3.4em; text-align: right; }
+.podium .ph { color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 0 0 24px; }
+.aw { padding: 14px 16px; display: flex; gap: 12px; align-items: flex-start; }
+.aw svg { flex: none; width: 34px; height: 34px; }
+.aw .k { color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aw .n { font-weight: 650; font-size: 15px; margin-top: 2px; line-height: 1.3; overflow-wrap: anywhere; }
+.aw .s { color: var(--muted); font-size: 12px; margin-top: 1px; }
+
+/* ЛВК */
+.rounds { display: grid; grid-template-columns: repeat(7, minmax(120px, 1fr)); gap: 10px; margin: 0 0 22px; }
+.rc { padding: 11px 12px; cursor: pointer; transition: box-shadow .12s, border-color .12s; text-align: left; background: var(--card); }
+.rc:hover { border-color: #d9d4c7; }
+.rc.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.rc.future { cursor: default; opacity: .6; }
+.rc .rn { color: var(--muted); font-size: 11.5px; font-weight: 600; }
+.rc .ro { font-weight: 600; margin: 3px 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc .rs { font-family: var(--serif); font-size: 20px; font-variant-numeric: tabular-nums; }
+.switch { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 0 0 30px; align-items: stretch; }
+.chart { padding: 14px 16px 8px; }
+.chart h3, .box-h { font-size: 14px; font-weight: 650; margin: 0 0 6px; }
+.chart svg { display: block; }
+.legend { display: flex; gap: 14px; color: var(--muted); font-size: 12px; margin: 0 0 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.chart svg text { font-family: var(--sans); font-size: 11px; fill: var(--muted); }
+.chart svg .val { fill: var(--ink); font-weight: 600; }
+.box { overflow: hidden; }
+.box .box-h { padding: 14px 16px 8px; margin: 0; }
+.box table.t th:first-child, .box table.t th:last-child { border-radius: 0; }
+.filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 13px; }
+.filters select { padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+.dist { display: flex; height: 26px; border-radius: 7px; overflow: hidden; margin: 0 0 6px; }
+.dist span { display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: #fff; min-width: 0; overflow: hidden; white-space: nowrap; }
+.dist-l { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+.dist-l i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.agrid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+
+/* как считается */
+.method { padding: 20px 24px; max-width: 920px; }
+.method h3 { font-size: 15px; margin: 18px 0 6px; }
+.method h3:first-child { margin-top: 0; }
+.method p, .method li { color: #3b3a36; }
+.method ul { padding-left: 1.2em; margin: 6px 0; }
+.method .vl { list-style: none; padding: 0; }
+.method .vl li { margin: 6px 0; }
+.foot { max-width: 1360px; margin: 0 auto; padding: 4px 28px 30px; color: var(--muted); font-size: 12px; display: flex; gap: 16px; flex-wrap: wrap; }
+.foot a, .kpi a { color: var(--accent); }
+
+@media (max-width: 1100px) {
+  body:not(.print) .rounds { grid-template-columns: repeat(4, minmax(120px, 1fr)); }
+  body:not(.print) .two, body:not(.print) .agrid { grid-template-columns: 1fr; }
+  body:not(.print) .hero { grid-template-columns: 1fr; }
+  body:not(.print) .podium { border-left: 0; border-top: 1px solid var(--line); }
+}
+@media (max-width: 760px) {
+  body:not(.print) .top { position: static; }
+  body:not(.print) .top-in { padding: 10px 14px; gap: 10px; }
+  body:not(.print) .brand, body:not(.print) .tabs, body:not(.print) .actions { width: 100%; }
+  body:not(.print) .tab-btn { padding: 7px 10px; }
+  body:not(.print) .actions select { flex: 1; min-width: 0; }
+  body:not(.print) main { padding: 14px 14px 6px; }
+  body:not(.print) .msg, body:not(.print) .foot { padding-left: 14px; padding-right: 14px; }
+  body:not(.print) .hero-main { padding: 18px; flex-direction: column; align-items: flex-start; gap: 12px; }
+  body:not(.print) .crown { width: 56px; height: 56px; }
+  body:not(.print) .hero .nm { font-size: 26px; }
+  body:not(.print) .kpis { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  body:not(.print) .kpi .v { font-size: 21px; }
+  body:not(.print) .awards { grid-template-columns: 1fr; }
+  body:not(.print) .rounds { display: flex; overflow-x: auto; gap: 8px; padding-bottom: 4px; scroll-snap-type: x proximity; }
+  body:not(.print) .rounds .rc { flex: 0 0 148px; scroll-snap-align: start; }
+  body:not(.print) .kpi.bonus { grid-column: span 2; }
+  body:not(.print) .lg, body:not(.print) .filters .fl { display: none; }
+  body:not(.print) .filters { width: 100%; }
+  body:not(.print) .filters select { flex: 1; min-width: 0; }
+  body:not(.print) .sec-h .hint { display: none; }
+}
+@media (max-width: 600px) {
+  body:not(.print) .opt { display: none; }
+  body:not(.print) .t th, body:not(.print) .t td { padding-left: 7px; padding-right: 7px; }
+  body:not(.print) .t td.name { max-width: 9.5em; }
+  body:not(.print) .t td.wrap { min-width: 0; white-space: normal; }
+  body:not(.print) .t th, body:not(.print) .t td { padding-left: 6px; padding-right: 6px; }
+  body:not(.print) .t th { min-width: 0 !important; }
+  body:not(.print) .t td.name { max-width: 8.5em; }
+  body:not(.print) .tags, body:not(.print) .bb .tr, body:not(.print) .bar .tr { display: none; }
+}
+
+/* режим PDF: все вкладки подряд, без кнопок */
+body.print .top, body.print .msg, body.print .no-print { display: none !important; }
+body.print main { max-width: none; padding: 26px 36px 8px; }
+body.print .print-head { display: block; color: var(--muted); font-size: 13px; margin: 0 0 4px; }
+body.print .tab { display: block !important; margin: 0 0 18px; }
+body.print .print-title { display: block; font-family: var(--serif); font-size: 26px; margin: 8px 0 14px; padding-top: 8px; border-top: 2px solid var(--ink); }
+body.print #tab-month .print-title { border-top: 0; padding-top: 0; }
+body.print .tw { overflow: visible; }
+body.print .t td.sticky, body.print .t th.sticky { position: static; }
+
+/* окно входа, если сайт закрыт паролем */
+#lock { display: none; min-height: 100vh; align-items: center; justify-content: center; padding: 24px; }
+body.locked #lock { display: flex; }
+body.locked .top, body.locked .msg, body.locked main, body.locked .foot { display: none !important; }
+.lock-card { width: 100%; max-width: 360px; padding: 28px 26px 22px; text-align: center; }
+.lock-card img { width: 64px; height: 64px; object-fit: contain; }
+.lock-card h1 { font-family: var(--serif); font-weight: 400; font-size: 24px; margin: 10px 0 4px; }
+.lock-card p { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+.lock-card input[type=password] { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; font-size: 16px; background: #fff; }
+.lock-card label { display: flex; gap: 8px; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; margin: 12px 0 14px; cursor: pointer; }
+.lock-card .btn { width: 100%; padding: 10px; }
+.lock-err { color: var(--bad); font-size: 13px; min-height: 18px; margin-top: 10px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+body.print .foot { max-width: none; padding: 0 36px 30px; }
+</style>
+<script id="lvk-data" type="application/json">__LVK_DATA__</script>
+</head><body>
+
+<div id="lock"><form class="card lock-card" id="lock-form" autocomplete="on">
+  <img src="badge.png" alt="" onerror="this.style.display='none'">
+  <h1>Scarlet Agony</h1>
+  <p>Статистика клана закрыта паролем</p>
+  <input class="sr" type="text" name="username" value="scarlet-agony" autocomplete="username" tabindex="-1" aria-hidden="true">
+  <input type="password" id="lock-pw" name="password" autocomplete="current-password" placeholder="Пароль" required aria-label="Пароль">
+  <label><input type="checkbox" id="lock-keep" checked> Запомнить на этом устройстве</label>
+  <button class="btn primary" type="submit" id="lock-btn">Открыть</button>
+  <div class="lock-err" id="lock-err" role="alert"></div>
+</form></div>
+<header class="top">
+  <div class="top-in">
+    <div class="brand"><img id="badge" src="badge.png" alt="" onerror="this.style.display='none'"><div><div class="bt" id="clan-name">Scarlet Agony</div><div class="bs" id="sub"></div></div></div>
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn" data-tab="month" role="tab">Месяц</button>
+      <button class="tab-btn cwl" data-tab="cwl" role="tab">ЛВК</button>
+      <button class="tab-btn" data-tab="kv" role="tab">КВ</button>
+      <button class="tab-btn" data-tab="ranked" role="tab">Рейтинговые бои</button>
+      <button class="tab-btn" data-tab="method" role="tab">Как считается</button>
+    </nav>
+    <div class="actions">
+      <select id="month-pick" aria-label="Месяц"></select>
+      <button class="btn primary" id="btn-refresh">Обновить</button>
+      <button class="btn" id="btn-pdf"><span class="lg">Экспорт в </span>PDF</button>
+    </div>
+  </div>
+</header>
+<div class="msg" id="msg"></div>
+
+<main>
+  <div class="print-head" id="print-head"></div>
+  <section class="tab" id="tab-month"><div class="print-title">Месяц</div><div id="month-root"></div></section>
+  <section class="tab" id="tab-cwl"><div class="print-title">ЛВК</div><div id="cwl-root"></div></section>
+  <section class="tab" id="tab-kv"><div class="print-title">КВ</div><div id="kv-root"></div></section>
+  <section class="tab" id="tab-ranked"><div class="print-title">Рейтинговые бои</div><div id="ranked-root"></div></section>
+  <section class="tab" id="tab-method"><div class="print-title">Как считается</div>
+    <div class="card method">
+      <h3>Месяц и лучший игрок месяца</h3>
+      <p>Месяц идёт с 1-го числа (в этот день открывается регистрация на ЛВК) до 1-го числа следующего месяца. Лучший игрок месяца: первый в рейтинге месяца, где вместе считаются ЛВК и КВ. Войны ЛВК весят в <b id="m-cwlw">1,5</b> раза больше КВ. Рейтинговые бои в рейтинг месяца не входят.</p>
+      <h3>Вклад и рейтинг в ЛВК</h3>
+      <p>Каждая звезда в войне либо принесена атакой, либо отдана на базе. Поэтому <b>вклад</b> игрока = звёзды, которые он принёс, минус звёзды, которые соперник взял на его базе. Сумма вкладов всего состава равна счёту войны: проиграли 36:38, значит вклады в сумме дают −2.</p>
+      <ul>
+        <li><b>Принёс</b>: новые звёзды, то есть сколько атака добавила к счёту. Повторная тройка по уже снесённой базе даёт 0.</li>
+        <li><b>Отдал</b>: звёзды лучшей атаки соперника по базе игрока. Если базу не атаковали, игрок ничего не отдал.</li>
+        <li><b>Рейтинг</b> = принёс − отдал + (разрушение в атаке − разрушение своей базы) / 100 − 1 за каждую пропущенную атаку. При полном равенстве выше тот, чью базу сносили дольше.</li>
+        <li>Война, которая ещё идёт, засчитывается игроку только после его атаки.</li>
+        <li><b>Не хватило времени</b>: атака шла все 3:00 и снесла 90% или больше, но не всё. <b>Снесли быстро</b>: базу взяли на 3 звезды за 2:30 или быстрее, такую базу пора менять.</li>
+      </ul>
+      <h3>Оценка игрока в ЛВК</h3>
+      <ul class="vl">
+        <li><span class="chip gold">Лидер сезона</span> самый высокий рейтинг сезона, от 2 атак, без пропусков.</li>
+        <li><span class="chip solid-good">Опора клана</span> в среднем +1 и больше за войну.</li>
+        <li><span class="chip reliable">Надёжный</span> в среднем от 0 до +1 за войну (0 тоже сюда).</li>
+        <li><span class="chip warn">В минусе</span> в среднем ниже 0, но выше −1.</li>
+        <li><span class="chip bad">Слабое звено</span> в среднем −1 и хуже.</li>
+        <li><span class="chip warn">Под вопросом</span> один пропуск атаки.</li>
+        <li><span class="chip solid-bad">Ненадёжный</span> два пропуска и больше или пропущена половина войн.</li>
+        <li><span class="chip dashed">Мало данных</span> пока сыграна одна война.</li>
+      </ul>
+      <p>Метки рядом с оценкой: <span class="tag warn">не хватило времени ×1</span> атака шла все 3:00 и снесла 90% или больше, но не всё; <span class="tag bad">снесли быстро ×1</span> базу взяли на 3★ за 2:30 или быстрее, пора менять базу; <span class="tag good">база держит</span> база отдаёт в среднем 1,5★ или меньше. Кто ещё не атаковал в идущем раунде, показано строкой над таблицей игроков.</p>
+      <h3>Бонусы ЛВК</h3>
+      <p>Бонусов столько, сколько даёт лига, плюс 1 за каждую выигранную войну. Число бонусов лиги вписывается на вкладке «ЛВК» в карточке «Бонусов у лиги» (потом её можно изменить). Кандидаты: столько первых по рейтингу ЛВК, сколько бонусов, среди тех, кто атаковал.</p>
+      <h3>КВ</h3>
+      <p>В КВ считаются только атаки: принесённые звёзды, разрушение и пропуски. Защита в КВ в рейтинг не входит. Дружеские войны не считаются.</p>
+      <h3>Рейтинговые бои</h3>
+      <p>Показывают, кто тренируется. <b>Приоритет на ЛВК</b> = атаки за месяц × коэффициент лиги: <span id="m-coef"></span>. В легендарных лигах оборона сильнее, а атакующие герои слабее, поэтому там атаки весят больше. <b>Кандидаты в состав ЛВК</b>: первые <span id="m-size">15</span> по приоритету среди тех, кто играл. «Активный»: сделал 80% лимита и больше, «Средне»: от 40%, «Мало играет»: меньше 40%.</p>
+      <p>Неделя начинается в понедельник в 05:00 UTC и засчитывается в месяц, на который приходится её середина. Законченные недели берутся из истории лиг (игра помнит только 4 недели, поэтому сборщик копит их сам), идущая неделя считается по журналу боёв.</p>
+    </div>
+  </section>
+</main>
+<div class="foot"><span id="foot-when"></span><span id="foot-lan" class="no-print"></span></div>
+
+<script>
+(function () {
+  'use strict';
+  let B = JSON.parse(document.getElementById('lvk-data').textContent);
+  const params = new URLSearchParams(location.search);
+  let PRINT = params.get('print') === '1';
+  const state = {tab: params.get('tab') || 'month', round: 0, atkRound: 0, atkPlayer: '', bonusEdit: false};
+  const $ = (id) => document.getElementById(id);
+  const T = (k) => (B.tables && B.tables[k]) || [];
+  const MO = () => T('month')[0] || {};
+  const CL = () => T('clan')[0] || null;
+  const STATIC = () => !!(B.meta && B.meta.static);  // сайт на GitHub Pages: без сервера, данные вшиты в страницу
+
+  // ---------- форматирование
+  const minus = (s) => s.replace(/^-/, '−');
+  const num = (v, d) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) ? '' :
+    minus(Number(v).toLocaleString('ru-RU', {minimumFractionDigits: d || 0, maximumFractionDigits: d || 0}));
+  const pct = (v) => (v === null || v === undefined || v === '') ? '' : (Math.abs(v - Math.round(v)) < 0.05 ? num(Math.round(v)) : num(v, 1)) + '%';
+  const signed = (v) => (v === null || v === undefined || v === '') ? '' : (Number(v) > 0 ? '+' : '') + num(v);
+  const signed2 = (v) => (v === null || v === undefined || v === '') ? '' : (Number(v) > 0 ? '+' : '') + num(v, 2);
+  const sCls = (v) => Number(v) > 0 ? 'pos' : Number(v) < 0 ? 'neg' : '';
+  const ddmm = (iso) => iso ? iso.slice(8, 10) + '.' + iso.slice(5, 7) : '';
+  const when = (iso) => iso ? new Date(iso).toLocaleString('ru-RU', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'}) : 'нет данных';
+  const coefTxt = (v) => (v === null || v === undefined) ? '' : Number(v).toLocaleString('ru-RU', {maximumFractionDigits: 2});
+  const NB = ' ';
+
+  // ---------- конструктор элементов (данные только через textContent)
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v);
+    }
+    for (const c of kids.flat(Infinity)) {
+      if (c === null || c === undefined || c === false) continue;
+      el.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+    return el;
+  }
+  const svgNS = 'http://www.w3.org/2000/svg';
+  function s(tag, attrs, ...kids) {
+    const el = document.createElementNS(svgNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+    for (const c of kids.flat(Infinity)) { if (c === null || c === undefined) continue; el.appendChild(c instanceof Node ? c : document.createTextNode(String(c))); }
+    return el;
+  }
+  const chip = (text, cls, title) => h('span', {class: 'chip ' + (cls || 'neutral'), text, title: title || null});
+  const medal = (n) => n <= 3 ? h('span', {class: 'medal m' + n, text: n}) : h('span', {class: 'medal p', text: n});
+  function stars(n, max) {
+    const el = h('span', {class: 'stars', title: n + ' из ' + (max || 3)});
+    for (let i = 0; i < (max || 3); i++) el.appendChild(h('span', {class: i < n ? 'f' : 'e', text: '★'}));
+    return el;
+  }
+  function bar(value, max, label, cls) {
+    const w = max ? Math.max(0, Math.min(100, 100 * Math.abs(value) / max)) : 0;
+    return h('span', {class: 'bar'}, h('span', {text: label === undefined ? num(value) : label}), h('span', {class: 'tr'}, h('i', {class: cls || '', style: 'width:' + w + '%'})));
+  }
+  function bbar(value, max, label) {  // полоска в обе стороны от нуля
+    const w = max ? Math.min(50, 50 * Math.abs(value) / max) : 0;
+    return h('span', {class: 'bb'}, h('b', {text: label}), h('span', {class: 'tr'}, h('i', {class: value >= 0 ? 'p' : 'n', style: 'width:' + w + '%'})));
+  }
+  const VERDICT = {'Лидер сезона': 'gold', 'Опора клана': 'solid-good', 'Надёжный': 'reliable', 'В минусе': 'warn', 'Под вопросом': 'warn',
+                   'Слабое звено': 'bad', 'Ненадёжный': 'solid-bad', 'Мало данных': 'dashed'};
+  const DEFV = {'Снесли быстро': 'solid-bad', 'Снесли': 'bad', 'Снесли на таймере': 'warn', '2 ★, на грани': 'warn',
+                'Устояла на 2 ★': 'good', 'Устояла': 'solid-good', 'Не атаковали': 'muted', 'Пока не атаковали': 'muted'};
+  const RESULT = {'Победа': 'good', 'Поражение': 'bad', 'Ничья': 'neutral', 'Идёт': 'blue', 'Подготовка': 'muted', 'Завершена': 'neutral', 'Скоро': 'muted'};
+  const ACT = {'Активный': 'good', 'Средне': 'neutral', 'Мало играет': 'warn', 'Не играет': 'bad'};
+  const STARCOL = {3: 'var(--star)', 2: '#c9c2b2', 1: '#e3a598', 0: 'var(--bad)'};
+  const verdictChip = (v, title) => v ? chip(v, VERDICT[v] || 'neutral', title) : h('span', {class: 'mut', text: '–'});
+  function noteTags(notes) {  // заметки к оценке короткими метками
+    if (!notes) return null;
+    const out = notes.split('; ').map((n) => {
+      let m;
+      if (/^трёшки в /.test(n) || /^пропустил атак/.test(n)) return null;  // это уже есть в колонках «Трёшки» и «Пропуск»
+      if ((m = n.match(/^не хватило времени: (\d+)/))) return ['warn', 'не хватило времени ×' + m[1], 'атака шла все 3:00 и снесла 90% или больше, но не всё: ' + m[1]];
+      if ((m = n.match(/^базу снесли быстро: (\d+)/))) return ['bad', 'снесли быстро ×' + m[1], 'базу взяли на 3★ за 2:30 или быстрее: ' + m[1] + '. Пора менять базу'];
+      if (n.startsWith('в текущей войне')) return null;  // показано строкой «ещё не атаковали» над таблицей
+      if (n === 'база держит') return ['good', 'база держит', 'база отдаёт в среднем 1,5★ или меньше'];
+      return ['muted', n, n];
+    }).filter(Boolean);
+    if (!out.length) return null;
+    return h('div', {class: 'tags'}, out.map(([c, t, tip]) => h('span', {class: 'tag ' + c, text: t, title: tip})));
+  }
+
+  // таблица по описанию колонок
+  function table(cols, rows, opts) {
+    opts = opts || {};
+    cols = cols.filter((c) => !c.hide);
+    const thead = h('thead', null, h('tr', null, cols.map((c) => h('th', {class: [c.align || '', c.sticky ? 'sticky' : '', c.opt ? 'opt' : ''].join(' '), style: c.w ? 'min-width:' + c.w : null, title: c.tip || null}, c.title))));
+    const body = h('tbody');
+    if (!rows.length) {
+      body.appendChild(h('tr', null, h('td', {class: 'l empty', colspan: cols.length, text: opts.empty || 'Пока нет данных'})));
+    } else {
+      rows.forEach((r) => {
+        if (r.__group) { body.appendChild(h('tr', {class: 'grp'}, h('td', {colspan: cols.length}, r.__group))); return; }
+        const tr = h('tr', {class: opts.rowClass ? opts.rowClass(r) : null});
+        cols.forEach((c) => {
+          const v = c.render ? c.render(r) : r[c.key];
+          tr.appendChild(h('td', {class: [c.align || '', c.cls ? (typeof c.cls === 'function' ? c.cls(r) : c.cls) : '', c.sticky ? 'sticky' : '', c.opt ? 'opt' : ''].join(' ')}, v instanceof Node ? v : (v === null || v === undefined ? '' : String(v))));
+        });
+        body.appendChild(tr);
+      });
+    }
+    return h('div', {class: (opts.bare ? '' : 'card ') + 'tw'}, h('table', {class: 't'}, thead, body));
+  }
+  const secHead = (title, right) => h('div', {class: 'sec-h'}, h('h2', {text: title}), right || null);
+  const hint = (t) => h('span', {class: 'hint no-print', text: t});
+  const kpi = (k, v, sub) => h('div', {class: 'card kpi'}, h('div', {class: 'k', text: k}), v instanceof Node ? v : h('div', {class: 'v', text: v}), sub ? h('div', {class: 's', text: sub}) : null);
+
+  // ---------- иконки
+  function crown() {
+    return s('svg', {viewBox: '0 0 96 96', class: 'crown', 'aria-hidden': 'true'},
+      s('circle', {cx: 48, cy: 48, r: 46, fill: '#fff4d6', stroke: '#e9cf7a', 'stroke-width': 2}),
+      s('path', {d: 'M22 62 L18 32 L34 44 L48 24 L62 44 L78 32 L74 62 Z', fill: '#c9a227', stroke: '#a8861b', 'stroke-width': 2, 'stroke-linejoin': 'round'}),
+      s('rect', {x: 22, y: 64, width: 52, height: 9, rx: 3, fill: '#b8921f'}),
+      s('circle', {cx: 48, cy: 24, r: 4, fill: '#fff4d6', stroke: '#a8861b', 'stroke-width': 2}),
+      s('circle', {cx: 18, cy: 32, r: 3.5, fill: '#fff4d6', stroke: '#a8861b', 'stroke-width': 2}),
+      s('circle', {cx: 78, cy: 32, r: 3.5, fill: '#fff4d6', stroke: '#a8861b', 'stroke-width': 2}),
+      s('circle', {cx: 48, cy: 54, r: 5, fill: '#c96442'}));
+  }
+  const ICONS = {
+    sword: ['#fbeee8', '#c96442', 'M10 24 L22 12 M19 9 L25 15 M8 22 L12 26 M14 18 L18 22', true],
+    shield: ['#e8f3e8', '#2e7d32', 'M17 7 L26 10 V17 C26 22 22 26 17 28 C12 26 8 22 8 17 V10 Z', false],
+    swords: ['#eaf1f9', '#5b8ec2', 'M9 9 L25 25 M25 9 L9 25 M7 21 L13 27 M21 27 L27 21', true],
+    flame: ['#efeafb', '#6f4fbf', 'M17 28 C11 28 9 23 11 19 C12 16 15 15 15 11 C19 13 23 17 23 22 C23 26 20 28 17 28 Z', false],
+    star: ['#faf3d9', '#c9a227', 'M17 7 L20 14 L27 14.5 L21.5 19 L23.5 26 L17 22 L10.5 26 L12.5 19 L7 14.5 L14 14 Z', false],
+    up: ['#fbeee8', '#c96442', 'M17 26 V9 M10 15 L17 8 L24 15', true],
+  };
+  function icon(name) {
+    const [bg, fg, d, line] = ICONS[name];
+    return s('svg', {viewBox: '0 0 34 34', 'aria-hidden': 'true'}, s('rect', {x: 0, y: 0, width: 34, height: 34, rx: 9, fill: bg}),
+      s('path', {d, fill: line ? 'none' : fg, stroke: fg, 'stroke-width': line ? 2.4 : 1.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'}));
+  }
+
+  // ---------- графики
+  function barsChart(items, opts) {
+    const W = 560, H = 300, m = {t: 22, r: 8, b: 44, l: 30};
+    if (!items.some((i) => !i.future)) return h('div', {class: 'empty', text: opts.empty || 'Пока нет данных'});
+    const max = Math.max(1, ...items.filter((i) => !i.future).map((i) => Math.max(i.a, i.b)));
+    const step = max <= 20 ? 5 : max <= 60 ? 10 : 20;  // ровные деления: 0, 10, 20…
+    const top = Math.ceil(max / step) * step;
+    const slots = Math.max(items.length, opts.slots || 0);
+    const iw = (W - m.l - m.r) / slots;
+    const bw = Math.min(30, iw * 0.3);
+    const y = (v) => H - m.b - (H - m.t - m.b) * v / top;
+    const svg = s('svg', {viewBox: '0 0 ' + W + ' ' + H, width: '100%', role: 'img', 'aria-label': opts.aria || 'График звёзд'});
+    for (let g = 0; g <= top; g += step) {
+      svg.appendChild(s('line', {x1: m.l, x2: W - m.r, y1: y(g), y2: y(g), stroke: '#ece9e1'}));
+      svg.appendChild(s('text', {x: m.l - 6, y: y(g) + 4, 'text-anchor': 'end'}, num(g)));
+    }
+    const cut = Math.max(6, Math.floor(iw / 7.6));  // сколько букв названия влезает под столбиками
+    items.forEach((it, i) => {
+      const cx = m.l + iw * i + iw / 2;
+      const g = s('g', it.future ? {opacity: 0.45} : null, s('title', null, it.title || ''));
+      if (!it.future) {
+        [[it.a, 'var(--accent)', -1], [it.b, 'var(--blue)', 1]].forEach(([v, col, side]) => {
+          const x = side < 0 ? cx - bw - 2 : cx + 2;
+          g.appendChild(s('rect', {x, y: y(v), width: bw, height: Math.max(0, y(0) - y(v)), rx: 3, fill: col, 'fill-opacity': it.faded ? 0.5 : 1}));
+          g.appendChild(s('text', {x: x + bw / 2, y: y(v) - 5, 'text-anchor': 'middle', class: 'val'}, num(v)));
+        });
+      }
+      g.appendChild(s('text', {x: cx, y: H - m.b + 15, 'text-anchor': 'middle', class: it.future ? '' : 'val'}, it.label));
+      const sub = it.sub ? (it.sub.length > cut ? it.sub.slice(0, cut - 1) + '…' : it.sub) : '';
+      if (sub) g.appendChild(s('text', {x: cx, y: H - m.b + 29, 'text-anchor': 'middle', style: 'font-size:10px'}, sub));
+      svg.appendChild(g);
+    });
+    return svg;
+  }
+  function distBar(attacks) {  // одна полоска: сколько атак на 3, 2, 1 и 0 звёзд
+    const total = attacks.length;
+    if (!total) return null;
+    const parts = [3, 2, 1, 0].map((st) => ({st, n: attacks.filter((a) => Number(a.stars) === st).length})).filter((p) => p.n);
+    return h('div', null,
+      h('div', {class: 'dist'}, parts.map((p) => h('span', {style: 'flex:' + p.n + ';background:' + STARCOL[p.st] + (p.st === 2 ? ';color:#3b3a36' : ''), title: p.st + '★: ' + p.n, text: p.n / total >= 0.08 ? p.st + '★ ' + Math.round(100 * p.n / total) + '%' : ''}))),
+      h('div', {class: 'dist-l'}, [3, 2, 1, 0].map((st) => {
+        const n = attacks.filter((a) => Number(a.stars) === st).length;
+        return h('span', null, h('i', {style: 'background:' + STARCOL[st]}), st + '★: ' + n + ' (' + Math.round(100 * n / total) + '%)');
+      })));
+  }
+
+  // ---------- общие расчёты
+  const verdictOf = (() => { let cache = null, src = null; return (tag) => { if (src !== B) { cache = {}; T('players').forEach((p) => { cache[p.tag] = p; }); src = B; } return cache[tag]; }; })();
+  function defenseSummary() {
+    const by = {};
+    T('defenses').forEach((r) => {
+      const p = by[r.player_tag] || (by[r.player_tag] = {tag: r.player_tag, name: r.player, pos: r.pos, n: 0, hit: 0, stars: 0, destr: 0, fast: 0, held: 0, time: 0, tn: 0, rounds: []});
+      p.n++; p.pos = r.pos; p.rounds.push(r);
+      if (r.hits) {
+        p.hit++; p.stars += Number(r.stars) || 0; p.destr += Number(r.destruction) || 0;
+        if (r.verdict === 'Снесли быстро') p.fast++;
+        if (Number(r.stars) < 3) p.held++;
+        if (r.duration) { p.time += r.duration; p.tn++; }
+      }
+    });
+    const list = Object.values(by).map((p) => Object.assign(p, {avg: p.hit ? p.stars / p.hit : null, avgD: p.hit ? p.destr / p.hit : null, avgT: p.tn ? p.time / p.tn : null}));
+    list.sort((a, b) => (a.avg === null) - (b.avg === null) || (a.avg - b.avg) || (b.held - a.held) || (a.avgD - b.avgD) || ((b.avgT || 0) - (a.avgT || 0)));
+    list.forEach((p, i) => { p.place = i + 1; });
+    return list;
+  }
+  const mmss = (sec) => sec === null || sec === undefined ? '' : Math.floor(sec / 60) + ':' + String(Math.round(sec % 60)).padStart(2, '0');
+  function namesTie(list, key) {
+    if (!list.length) return null;
+    const best = list[0][key];
+    const tied = list.filter((r) => r[key] === best);
+    if (tied.length === 1) return tied[0].name;
+    return tied.length === 2 ? tied[0].name + ' и ' + tied[1].name : tied[0].name + ' и ещё ' + (tied.length - 1);
+  }
+  function currentMonth() { const d = new Date(); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); }
+
+  // ---------- вкладка «Месяц»
+  function renderMonth() {
+    const root = $('month-root');
+    const mo = MO(), mon = T('monthly').slice().sort((a, b) => a.place - b.place);
+    const hasKv = (mo.wars_kv || 0) > 0;
+    const best = mon[0];
+    const out = [];
+    if (best) {
+      const gap = mon[1] ? best.rating - mon[1].rating : null;
+      const pv = verdictOf(best.tag);
+      out.push(h('div', {class: 'card hero'},
+        h('div', {class: 'hero-main'}, crown(),
+          h('div', {style: 'min-width:0'},
+            h('div', {class: 'lbl', text: 'Лучший игрок месяца' + (mo.month === currentMonth() ? ' на сегодня' : '')}),
+            h('div', {class: 'nm', text: best.name}),
+            h('div', {class: 'sub'}, (mo.month_name || '') + ' · ЛВК и КВ вместе', pv && pv.verdict ? h('span', {style: 'margin-left:8px'}, verdictChip(pv.verdict)) : null),
+            h('div', {class: 'hero-stats'},
+              h('div', {class: 'hs big'}, h('div', {class: 'v', text: num(best.rating, 2)}), h('div', {class: 'k', text: 'рейтинг месяца'})),
+              gap !== null ? h('div', {class: 'hs'}, h('div', {class: 'v', text: '+' + num(gap, 2)}), h('div', {class: 'k', text: 'отрыв от 2-го'})) : null,
+              [['вклад', signed(best.contribution)], ['атаки', num(best.attacks)], ['★' + NB + 'принёс', num(best.new_stars)], ['трёшки', pct(best.three_rate)]]
+                .map(([k, v]) => h('div', {class: 'hs'}, h('div', {class: 'v', text: v}), h('div', {class: 'k', text: k})))))),
+        h('div', {class: 'podium'}, h('div', {class: 'ph', text: 'Догоняют'}),
+          mon.slice(1, 5).map((r) => h('div', {class: 'row'}, medal(r.place), h('span', {class: 'pn', text: r.name, title: r.name}),
+            h('span', {class: 'pv', text: num(r.rating, 2)}), h('span', {class: 'pg', text: '−' + num(best.rating - r.rating, 2)}))))));
+    } else {
+      out.push(h('div', {class: 'card empty', text: (mo.month || '') < currentMonth() ? 'За этот месяц войн в данных нет: сбор начался в декабре 2026. Ниже только то, что есть.' : 'В этом месяце ещё никто не атаковал, лучший игрок появится после первых войн.'}));
+    }
+    // награды
+    const pl = T('players').filter((r) => r.attacks > 0).sort((a, b) => a.rank - b.rank);
+    const ds = defenseSummary().filter((p) => p.hit);
+    const kv = T('kv').slice().sort((a, b) => a.place - b.place);
+    const rk = T('ranked').slice().sort((a, b) => a.place - b.place);
+    const aw = [];
+    if (pl[0] && (!best || pl[0].tag !== best.tag)) aw.push(['sword', 'Лучший в ЛВК', pl[0].name, pl[0].verdict + ' · рейтинг ЛВК ' + num(pl[0].rating, 2)]);
+    if (ds[0]) aw.push(['shield', 'Лучшая оборона в ЛВК', ds[0].name, 'устояла ' + ds[0].held + ' из ' + ds[0].hit + ' · в среднем ' + num(ds[0].avg, 1) + '★ и ' + num(ds[0].avgD, 0) + '%']);
+    if (hasKv && kv[0]) aw.push(['swords', 'Лучший в КВ', kv[0].name, 'рейтинг КВ ' + num(kv[0].rating_kv, 2) + ' · ' + num(kv[0].new_kv) + ' ★']);
+    // «снёс сильнее себя»: трёшки по базам выше своего номера
+    const allAtt = T('attacks').concat(T('month_attacks'));
+    const upBy = {};
+    allAtt.forEach((a) => { if (a.stars === 3 && a.defender_pos && a.attacker_pos && a.defender_pos < a.attacker_pos) { upBy[a.attacker] = (upBy[a.attacker] || 0) + 1; } });
+    const up = Object.entries(upBy).map(([name, n]) => ({name, n})).sort((a, b) => b.n - a.n);
+    if (up.length) aw.push(['up', 'Снёс сильнее себя', namesTie(up, 'n'), 'трёшек выше своего №: ' + up[0].n]);
+    const tri = mon.filter((r) => r.threes).sort((a, b) => b.threes - a.threes || b.rating - a.rating);
+    if (tri.length) aw.push(['star', 'Больше всего трёшек', namesTie(tri, 'threes'), tri[0].threes + ' из ' + tri[0].attacks + ' атак']);
+    if (rk[0] && rk[0].attacks) aw.push(['flame', 'Первый в рейтинговых боях', rk[0].name, 'приоритет ' + num(rk[0].priority, 1) + ' · ' + rk[0].league_now + ' · ' + num(rk[0].attacks) + ' атак']);
+    if (aw.length) out.push(h('div', {class: 'awards'}, aw.map(([ic, k, n, sub]) => h('div', {class: 'card aw'}, icon(ic), h('div', {style: 'min-width:0'}, h('div', {class: 'k', text: k, title: k}), h('div', {class: 'n', text: n, title: n}), h('div', {class: 's', text: sub}))))));
+    // главная таблица
+    const att = mon.reduce((a, r) => a + r.attacks, 0), brought = mon.reduce((a, r) => a + r.new_stars, 0);
+    const given = mon.reduce((a, r) => a + r.def_stars, 0), missed = mon.reduce((a, r) => a + r.missed, 0);
+    const maxR = Math.max(1, ...mon.map((x) => Math.abs(x.rating)));
+    if (mon.length) out.push(h('div', {class: 'sec'}, secHead('Рейтинг месяца: ЛВК и КВ', hint('главная таблица месяца')),
+      h('p', {class: 'lead'}, 'Войн за месяц: ЛВК ' + num(mo.wars_cwl || 0) + ', КВ ' + num(mo.wars_kv || 0) + ' · атак ' + num(att) + ' · звёзд принесли ' + num(brought) + ', отдали в ЛВК ' + num(given) + ' · пропусков ' + num(missed) +
+        '. Вклад = принесённые звёзды минус отданные на своей базе в ЛВК (в КВ защита не считается). Войны ЛВК весят в ' + coefTxt(mo.cwl_weight || 1.5) + ' раза больше.'),
+      table([
+        {title: 'Место', render: (r) => medal(r.place), align: 'c'},
+        {title: 'Игрок', key: 'name', align: 'l', cls: 'name', sticky: true},
+        {title: 'Оценка ЛВК', align: 'l', render: (r) => { const p = verdictOf(r.tag); return p && p.attacks ? verdictChip(p.verdict, p.notes) : h('span', {class: 'mut', text: '–'}); }},
+        {title: 'Рейтинг', render: (r) => bbar(r.rating, maxR, num(r.rating, 2)), w: '150px'},
+        {title: 'Вклад', render: (r) => signed(r.contribution), cls: (r) => sCls(r.contribution), opt: true},
+        {title: '★' + NB + 'ЛВК', render: (r) => num(r.new_cwl), tip: 'звёзды, которые игрок принёс в ЛВК', opt: true},
+        {title: '★' + NB + 'КВ', render: (r) => num(r.new_kv), hide: !hasKv, opt: true},
+        {title: '★' + NB + 'отдал', render: (r) => num(r.def_stars), opt: true},
+        {title: 'Атак ЛВК', key: 'att_cwl', opt: true},
+        {title: 'Атак КВ', key: 'att_kv', hide: !hasKv, opt: true},
+        {title: 'Пропущено', render: (r) => num(r.missed), cls: (r) => r.missed ? 'neg' : 'mut', opt: true},
+        {title: 'Трёшки', render: (r) => pct(r.three_rate), opt: true},
+        {title: 'Не хватило времени', render: (r) => num(r.timeouts), cls: (r) => r.timeouts ? 'wrn' : 'mut', opt: true},
+      ], mon, {empty: 'Пока никто не атаковал в этом месяце'})));
+    root.replaceChildren(...out);
+  }
+
+  // ---------- вкладка «ЛВК»
+  async function saveBonus(val) {
+    setMsg('Сохраняю число бонусов…', 'busy');
+    try {
+      const r = await fetch('/api/settings?month=' + encodeURIComponent((B.meta || {}).month || ''), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({bonus_base: val})});
+      const b = await r.json();
+      if (!r.ok || !b.ok) throw new Error(b.error || r.status);
+      state.bonusEdit = false; setBundle(b, true); setMsg('Сохранено: бонусы пересчитаны.', 'ok');
+    } catch (e) { setMsg('Не сохранилось: ' + e.message, 'err'); }
+  }
+  function bonusCard(cl) {
+    if (STATIC()) {
+      const has = cl.bonus_total !== null && cl.bonus_total !== undefined, link = B.meta.actions_url;
+      if (PRINT && !has) return null;
+      return h('div', {class: 'card kpi bonus'}, h('div', {class: 'k', text: has ? 'Бонусов за сезон' : 'Бонусов у лиги'}),
+        has ? h('div', {class: 'v', text: num(cl.bonus_total)}) : h('div', {class: 'v small', text: 'пока не задано'}),
+        h('div', {class: 's'}, has ? 'лига ' + num(cl.bonus_base) + ' + победы ' + num(cl.wins) + ' ' : '',
+          link ? h('a', {href: link, target: '_blank', rel: 'noopener', class: 'no-print', title: 'Run workflow, впиши число в поле «Бонусов у лиги»'}, has ? 'изменить' : 'задать на GitHub') : null));
+    }
+    const set = cl.bonus_total !== null && cl.bonus_total !== undefined && !state.bonusEdit;
+    if (set) {
+      return h('div', {class: 'card kpi bonus'}, h('div', {class: 'k', text: 'Бонусов за сезон'}), h('div', {class: 'v', text: num(cl.bonus_total)}),
+        h('div', {class: 's'}, 'лига ' + num(cl.bonus_base) + ' + победы ' + num(cl.wins) + ' ',
+          h('button', {class: 'btn sm no-print', type: 'button', onclick: () => { state.bonusEdit = true; renderCwl(); }}, 'изменить')));
+    }
+    if (PRINT) return null;  // в PDF карточка без числа не нужна
+    const inp = h('input', {type: 'number', min: 0, max: 100, placeholder: 'число', value: cl.bonus_base === null || cl.bonus_base === undefined ? '' : cl.bonus_base, 'aria-label': 'Бонусов у лиги'});
+    const save = () => saveBonus(inp.value === '' ? null : Number(inp.value));
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+    return h('div', {class: 'card kpi bonus'}, h('div', {class: 'k', text: 'Бонусов у лиги'}),
+      h('div', {class: 'row'}, inp, h('button', {class: 'btn sm', type: 'button', onclick: save}, 'Сохранить')),
+      h('div', {class: 's', text: 'Из игры: экран бонусов ЛВК. +1 за каждую победу добавится само.'}));
+  }
+  // клетки по раундам: цифра и цвет, подробности во всплывающей подсказке
+  const cellsHead = (title, rounds) => h('span', null, title, h('span', {class: 'cells head th-sub', 'aria-hidden': 'true'}, rounds.map((r) => h('span', {text: r.round}))));
+  function cellLegend(items, cls) {
+    return h('div', {class: 'cell-legend' + (cls ? ' ' + cls : '')}, items.map(([cls, txt, label]) => h('span', null, h('span', {class: 'cells'}, h('span', {class: cls, text: txt})), label)));
+  }
+  function attackCells(p, rounds) {
+    const mine = T('attacks').filter((a) => a.attacker_tag === p.tag);
+    const defs = T('defenses').filter((d) => d.player_tag === p.tag);
+    return h('span', {class: 'cells'}, rounds.map((r) => {
+      const a = mine.find((x) => x.round === r.round);
+      if (a) {
+        const cls = a.stars === 3 ? 'gold' : a.stars === 2 ? 'neutral' : 'bad';
+        return h('span', {class: cls, text: a.stars, title: 'Раунд ' + r.round + ': ' + a.stars + '★, ' + pct(a.destruction) + ', ' + (a.time || '') + ', по №' + a.defender_pos + ' ' + a.defender});
+      }
+      if (defs.find((d) => d.round === r.round)) {
+        return r.state === 'Завершена' ? h('span', {class: 'solid-bad', text: '×', title: 'Раунд ' + r.round + ': пропустил атаку'})
+          : h('span', {class: 'wait', text: '·', title: 'Раунд ' + r.round + ': ещё не атаковал'});
+      }
+      return h('span', {class: 'out', title: 'Раунд ' + r.round + ': не был в составе'});
+    }));
+  }
+  function defenseCells(p, rounds) {
+    return h('span', {class: 'cells'}, rounds.map((rr) => {
+      const r = p.rounds.find((x) => x.round === rr.round);
+      if (!r) return h('span', {class: 'out', title: 'Раунд ' + rr.round + ': не был в составе'});
+      if (!r.hits) return h('span', {class: 'muted', text: '–', title: 'Раунд ' + rr.round + ': ' + r.verdict.toLowerCase()});
+      return h('span', {class: DEFV[r.verdict] || 'muted', text: r.stars,
+        title: 'Раунд ' + rr.round + ': ' + r.verdict + ', ' + pct(r.destruction) + ', ' + (r.time || '') + (r.attacker ? ', атаковал ' + r.attacker : '')});
+    }));
+  }
+  function renderCwl() {
+    const root = $('cwl-root');
+    const cl = CL();
+    $('tab-cwl').classList.toggle('skip', !cl);
+    if (!cl) { root.replaceChildren(h('div', {class: 'card empty', text: 'ЛВК за этот месяц данных нет: сбор начался в декабре 2026.'})); return; }
+    const rounds = T('rounds');
+    const played = rounds.filter((r) => r.state !== 'Подготовка');
+    const out = [];
+    out.push(h('p', {class: 'lead'}, h('b', {text: cl.season_name}), ' · ', h('b', {text: cl.war_league}), ' · раундов начато ' + num(cl.rounds_started) + ' из ' + num(cl.rounds_total) + ' · сезон ' + (cl.group_state || '').toLowerCase()));
+    out.push(h('div', {class: 'kpis'},
+      kpi('Место в группе', cl.place ? num(cl.place) + ' из ' + num(cl.group_size) : 'пока нет', 'звёзд лиги: ' + num(cl.league_stars)),
+      kpi('Победы : поражения', num(cl.wins) + ' : ' + num(cl.losses), 'ничьих: ' + num(cl.draws)),
+      kpi('Атаки', num(cl.attacks_used) + ' из ' + num(cl.attacks_possible), 'пропущено: ' + num(cl.missed_total)),
+      kpi('Звёзд за атаку', num(cl.avg_stars_per_attack, 2), 'трёшек: ' + pct(cl.three_rate)),
+      bonusCard(cl)));
+    // раунды
+    const total = cl.rounds_total || 7;
+    const cards = [];
+    for (let i = 1; i <= total; i++) {
+      const r = rounds.find((x) => x.round === i);
+      const live = r && r.state !== 'Подготовка';
+      const res = r ? (r.state === 'Завершена' ? r.result : r.state) : 'Скоро';
+      cards.push(h('button', {class: 'card rc' + (live ? '' : ' future') + (state.round === i && !PRINT ? ' sel' : ''), type: 'button', disabled: live ? null : 'disabled',
+        title: live ? 'Показать оборону этого раунда' : null,
+        onclick: () => { if (!live) return; state.round = i; state.atkRound = i; renderCwl(); const d = $('cwl-defense'); if (d) d.scrollIntoView({behavior: 'smooth', block: 'start'}); }},
+        h('div', {class: 'rn', text: 'Раунд ' + i}),
+        h('div', {class: 'ro', text: r ? r.opponent : 'ещё неизвестен', title: r ? r.opponent : ''}),
+        live ? h('div', {class: 'rs', text: num(r.our_stars) + ' : ' + num(r.their_stars)}) : h('div', {class: 'rs mut', text: '–'}),
+        h('div', {style: 'margin-top:5px'}, chip(res, RESULT[res] || 'muted'))));
+    }
+    out.push(secHead('Раунды', hint('нажми на сыгранный раунд, чтобы открыть его оборону')));
+    out.push(h('div', {class: 'rounds'}, cards));
+    // звёзды по раундам и группа рядом
+    const st = T('standings').slice().sort((a, b) => a.place - b.place);
+    const lead = st.length ? st[0].league_stars : 0;
+    const minS = st.length ? Math.min(...st.map((x) => x.league_stars)) : 0;
+    out.push(h('div', {class: 'two'},
+      h('div', {class: 'card chart'}, h('h3', {text: 'Звёзды ЛВК по раундам'}),
+        h('div', {class: 'legend'}, h('span', null, h('i', {style: 'background:var(--accent)'}), 'Мы'), h('span', null, h('i', {style: 'background:var(--blue)'}), 'Соперник'),
+          rounds.some((r) => r.state === 'Идёт') ? h('span', null, h('i', {style: 'background:var(--accent);opacity:.5'}), 'бледнее: раунд ещё идёт') : null),
+        barsChart(Array.from({length: total}, (_, k) => {
+          const r = rounds.find((x) => x.round === k + 1);
+          if (!r || r.state === 'Подготовка') return {label: 'Раунд ' + (k + 1), sub: r ? r.opponent : '', future: true};
+          return {label: 'Раунд ' + r.round, sub: r.opponent, a: r.our_stars, b: r.their_stars, faded: r.state !== 'Завершена',
+            title: 'Раунд ' + r.round + ', ' + r.opponent + ': ' + r.our_stars + ' : ' + r.their_stars + ', разрушение ' + pct(r.our_destruction) + ' : ' + pct(r.their_destruction)};
+        }), {empty: 'Войны ещё не начались', aria: 'Звёзды ЛВК по раундам'})),
+      h('div', {class: 'card box'}, h('h3', {class: 'box-h', text: 'Группа'}),
+        table([
+          {title: 'Место', render: (r) => medal(r.place), align: 'c'},
+          {title: 'Клан', key: 'clan', align: 'l', cls: 'name'},
+          {title: 'Звёзды лиги', render: (r) => bar(r.league_stars - minS + 5, lead - minS + 5, num(r.league_stars), r.is_us ? '' : 'b'), w: '120px'},
+          {title: 'От лидера', render: (r) => r.place === 1 ? '' : '−' + num(lead - r.league_stars), cls: 'mut', opt: true},
+          {title: 'В' + NB + ':' + NB + 'П', render: (r) => num(r.wins) + ' : ' + num(r.losses)},
+          {title: 'Разрушение', render: (r) => pct(r.avg_destruction), opt: true},
+        ], st, {bare: true, rowClass: (r) => (r.is_us === true || r.is_us === 'true') ? 'us' : ''}))));
+    // игроки
+    const pl = T('players').filter((r) => r.attacks > 0).sort((a, b) => a.rank - b.rank);
+    const hasBonus = cl.bonus_total !== null && cl.bonus_total !== undefined;
+    // кто ещё не атаковал в идущем раунде
+    const waiting = rounds.filter((r) => r.state === 'Идёт').map((r) => {
+      const lineup = T('defenses').filter((d) => d.round === r.round);
+      const done = new Set(T('attacks').filter((a) => a.round === r.round).map((a) => a.attacker_tag));
+      return {r, total: lineup.length, left: lineup.filter((d) => !done.has(d.player_tag)).sort((a, b) => a.pos - b.pos)};
+    }).filter((w) => w.total);
+    const bonus = pl.filter((r) => r.bonus === 'да').map((r) => r.name);
+    out.push(h('div', {class: 'sec'}, secHead('Игроки ЛВК: оценка и бонусы', hint('за весь сезон')),
+      h('p', {class: 'lead'}, hasBonus ? [h('b', {text: 'Кандидаты на бонусы: '}), (bonus.length ? bonus.join(', ') : 'появятся после первых атак') + '. '] : null,
+        !hasBonus && !PRINT ? h('span', {class: 'no-print'}, h('b', {text: 'Бонусы: '}), 'задай число бонусов лиги в карточке «Бонусов у лиги» выше, и кандидаты появятся здесь. ') : null,
+        'Оценка ставится по вкладу за войну и по пропускам, подробно во вкладке «Как считается».'),
+      waiting.map((w) => h('div', {class: 'card live-note'}, w.left.length
+        ? [h('b', {text: 'Раунд ' + w.r.round + ' идёт, ещё не атаковали ' + w.left.length + ' из ' + w.total + ': '}), w.left.map((d) => '№' + d.pos + ' ' + d.player).join(', ')]
+        : h('b', {text: 'Раунд ' + w.r.round + ' идёт: все ' + w.total + ' уже атаковали.'}))),
+      table([
+        {title: 'Место', render: (r) => medal(r.rank), align: 'c'},
+        {title: 'Игрок', key: 'name', align: 'l', cls: 'name', sticky: true},
+        {title: 'Оценка', align: 'l', cls: 'wrap', render: (r) => h('div', {class: 'verdict'}, verdictChip(r.verdict), noteTags(r.notes))},
+        {title: 'Бонус', align: 'c', hide: !hasBonus, render: (r) => r.bonus === 'да' ? chip('бонус', 'gold') : r.bonus ? chip('на грани', 'warn') : ''},
+        {title: 'Рейтинг ЛВК', render: (r) => h('b', {text: num(r.rating, 2)}), tip: 'рейтинг только по ЛВК; на вкладке «Месяц» войны ЛВК умножены на 1,5 и добавлены КВ'},
+        {title: 'Вклад', render: (r) => signed(r.contribution), cls: (r) => sCls(r.contribution), opt: true},
+        {title: cellsHead('Звёзды по раундам', played), align: 'l', render: (r) => attackCells(r, played), opt: true},
+        {title: 'Пропуск', render: (r) => num(r.missed), cls: (r) => r.missed ? 'neg' : 'mut', opt: true},
+        {title: '★' + NB + 'принёс', render: (r) => num(r.new_stars), opt: true},
+        {title: '★' + NB + 'отдал', render: (r) => num(r.def_stars), opt: true},
+        {title: 'Трёшки', render: (r) => pct(r.three_rate), opt: true},
+        {title: 'Разрушение в атаке', render: (r) => pct(r.avg_destruction), opt: true},
+      ], pl, {empty: 'Пока никто не атаковал в ЛВК'}),
+      played.length ? cellLegend([['gold', '3', 'трёшка'], ['neutral', '2', '2★'], ['bad', '1', '1★ или 0★'], ['solid-bad', '×', 'пропуск'], ['wait', '·', 'ещё не атаковал'], ['out', '', 'не был в составе']], 'opt') : null));
+    out.push(renderDefense(played));
+    out.push(renderAttacks(played));
+    // история
+    const hist = T('history').slice().sort((a, b) => String(b.season).localeCompare(String(a.season)));
+    out.push(h('div', {class: 'sec'}, secHead('История сезонов', hint('каждый месяц сюда добавляется новый сезон')),
+      table([
+        {title: 'Сезон', key: 'season_name', align: 'l', cls: 'name'},
+        {title: 'Лига', key: 'war_league', align: 'l'},
+        {title: 'Место', render: (r) => r.place ? num(r.place) + ' из ' + num(r.group_size) : ''},
+        {title: 'Звёзды лиги', key: 'league_stars'},
+        {title: 'Победы : поражения', render: (r) => num(r.wins) + ' : ' + num(r.losses)},
+        {title: 'Атак использовано', render: (r) => pct(r.attack_use_rate), opt: true},
+        {title: '★ за атаку', render: (r) => num(r.avg_stars_per_attack, 2), opt: true},
+        {title: 'Пропусков', key: 'missed_total', opt: true},
+        {title: 'Статус', align: 'l', render: (r) => chip(r.group_state, r.group_state === 'Завершена' ? 'neutral' : 'blue')},
+      ], hist)));
+    root.replaceChildren(...out);
+  }
+
+  function defenseRoundTable(rows, compact) {
+    return table([
+      {title: compact ? '№' : '№ на карте', key: 'pos', align: 'c'},
+      {title: 'Наша база', key: 'player', align: 'l', cls: 'name', sticky: !compact},
+      {title: 'Вывод', align: 'l', render: (r) => chip(r.verdict, DEFV[r.verdict] || 'muted')},
+      {title: 'Звёзды', render: (r) => r.hits ? stars(r.stars) : h('span', {class: 'mut', text: 'не атаковали'})},
+      {title: 'Разрушение', render: (r) => r.hits ? (compact ? pct(r.destruction) : bar(r.destruction, 100, pct(r.destruction), 'b')) : ''},
+      {title: 'Время', key: 'time'},
+      {title: 'Кто атаковал', render: (r) => r.attacker ? (r.attacker_pos ? '№' + r.attacker_pos + ' ' : '') + r.attacker : '', align: 'l', cls: 'opp', opt: true, hide: compact},
+    ], rows.slice().sort((a, b) => (b.stars - a.stars) || ((a.duration || 999) - (b.duration || 999))), {bare: compact, empty: 'Атак по нашим базам в этом раунде ещё не было'});
+  }
+  function defenseSeasonTable(played) {
+    const list = defenseSummary();
+    return table([
+      {title: 'Место', render: (r) => r.hit ? medal(r.place) : '', align: 'c'},
+      {title: 'Наша база', key: 'name', align: 'l', cls: 'name', sticky: true},
+      {title: '№ на карте', key: 'pos', opt: true},
+      {title: cellsHead('Отдала ★ по раундам', played), align: 'l', render: (p) => defenseCells(p, played)},
+      {title: 'Устояла (меньше 3★)', render: (p) => p.hit ? num(p.held) + ' из ' + num(p.hit) : ''},
+      {title: '★ в среднем', render: (p) => p.avg === null ? '' : num(p.avg, 1)},
+      {title: 'Разрушение в среднем', render: (p) => p.avgD === null ? '' : bar(p.avgD, 100, pct(p.avgD), 'b'), opt: true},
+      {title: 'Снесли быстро', render: (p) => num(p.fast), cls: (p) => p.fast ? 'neg' : 'mut'},
+      {title: 'Среднее время', render: (p) => mmss(p.avgT), opt: true},
+    ], list, {empty: 'Атак по нашим базам пока не было'});
+  }
+  function weakBases() {  // красным: базу снесли быстро 2 раза и больше; один раз: под наблюдением
+    const list = defenseSummary().filter((p) => p.fast).sort((a, b) => b.fast - a.fast || a.pos - b.pos);
+    if (!list.length) return null;
+    const hot = list.filter((p) => p.fast >= 2), watch = list.filter((p) => p.fast < 2);
+    return h('div', {class: 'card callout'},
+      hot.length ? [h('b', {text: 'Пора менять базу (снесли быстро):'}), hot.map((p) => chip(p.name + ' · №' + p.pos + ' · ' + p.fast + ' из ' + p.hit, 'bad'))]
+        : h('b', {text: 'Пока ни одну базу не сносили быстро дважды.'}),
+      watch.length ? h('div', {class: 'watch', text: 'Под наблюдением (снесли быстро 1 раз): ' + watch.map((p) => p.name + ' №' + p.pos).join(', ')}) : null);
+  }
+  function renderDefense(played) {
+    const rows = T('defenses');
+    const sw = h('div', {class: 'switch no-print'},
+      h('button', {class: 'btn sm' + (state.round === 0 ? ' sel' : ''), type: 'button', onclick: () => { state.round = 0; renderCwl(); }}, 'Весь сезон'),
+      played.map((r) => h('button', {class: 'btn sm' + (state.round === r.round ? ' sel' : ''), type: 'button', onclick: () => { state.round = r.round; renderCwl(); }}, 'Раунд ' + r.round)));
+    const wrap = h('div', {class: 'sec', id: 'cwl-defense'});
+    if (state.round && !PRINT) {
+      const info = T('rounds').find((r) => r.round === state.round) || {};
+      wrap.append(secHead('Оборона в ЛВК: раунд ' + state.round + ' · ' + (info.opponent || ''), sw),
+        h('p', {class: 'lead'}, 'Лучшая атака соперника по каждой нашей базе в этом раунде, сверху базы, которые сдали больше всего. ', h('b', {text: 'Снесли быстро'}), ': 3 звезды за 2:30 или быстрее. ', h('b', {text: 'На грани'}), ': 2 звезды и 90% или больше.'),
+        defenseRoundTable(rows.filter((r) => r.round === state.round)));
+    } else {
+      wrap.append(secHead('Оборона в ЛВК: чья база держится лучше', sw),
+        h('p', {class: 'lead'}, 'За весь сезон, сверху лучшие: меньше звёзд в среднем, потом больше раз устояла, потом меньше разрушение. ', h('b', {text: 'Снесли быстро'}), ': 3 звезды за 2:30 или быстрее, такую базу пора менять.'),
+        weakBases(), defenseSeasonTable(played),
+        played.length ? cellLegend([['solid-good', '1', 'устояла'], ['good', '2', 'устояла на 2★'], ['warn', '2', '2★ на грани или 3★ на таймере'], ['bad', '3', 'снесли'], ['solid-bad', '3', 'снесли быстро'], ['muted', '–', 'не атаковали']]) : null);
+      if (PRINT && played.length) {
+        wrap.append(h('h3', {class: 'box-h', style: 'margin:22px 0 10px', text: 'Оборона по раундам'}),
+          h('div', {class: 'agrid'}, played.map((info) => h('div', {class: 'card box'},
+            h('h3', {class: 'box-h', text: 'Раунд ' + info.round + ' · ' + info.opponent}),
+            defenseRoundTable(rows.filter((r) => r.round === info.round), true)))));
+      }
+    }
+    return wrap;
+  }
+  function attackGroupTable(title, list) {
+    return h('div', {class: 'card box'}, h('h3', {class: 'box-h', text: title}),
+      table([
+        {title: '№', render: (a) => a.attacker_pos ? num(a.attacker_pos) : '', align: 'c'},
+        {title: 'Игрок', key: 'attacker', align: 'l', cls: 'name'},
+        {title: '→' + NB + '№', render: (a) => a.defender_pos ? num(a.defender_pos) : '', align: 'c', tip: 'номер базы соперника на карте'},
+        {title: 'Звёзды', render: (a) => h('span', null, stars(a.stars), a.new_stars < a.stars ? h('span', {class: 'mut', text: ' (+' + a.new_stars + ')', title: 'новых звёзд: ' + a.new_stars}) : null)},
+        {title: '%', render: (a) => pct(a.destruction)},
+        {title: 'Время', render: (a) => a.time || '', cls: (a) => a.timeout ? 'wrn' : ''},
+        {title: 'Цель', key: 'defender', align: 'l', cls: 'opp', opt: true},
+      ], list.slice().sort((a, b) => (a.attacker_pos || 99) - (b.attacker_pos || 99)), {bare: true, empty: 'Атак нет'}));
+  }
+  function renderAttacks(played) {
+    const all = T('attacks');
+    const names = Array.from(new Set(all.map((a) => a.attacker))).sort((a, b) => a.localeCompare(b, 'ru'));
+    const roundSel = h('select', {onchange: (e) => { state.atkRound = Number(e.target.value); renderCwl(); }}, h('option', {value: 0, text: 'Все раунды'}),
+      played.map((r) => h('option', {value: r.round, text: 'Раунд ' + r.round, selected: state.atkRound === r.round ? 'selected' : null})));
+    const playerSel = h('select', {onchange: (e) => { state.atkPlayer = e.target.value; renderCwl(); }}, h('option', {value: '', text: 'Все игроки'}),
+      names.map((n) => h('option', {value: n, text: n, selected: state.atkPlayer === n ? 'selected' : null})));
+    const ar = PRINT ? 0 : state.atkRound;
+    const ap = PRINT ? '' : state.atkPlayer;
+    const list = all.filter((a) => (!ar || a.round === ar) && (!ap || a.attacker === ap));
+    const groups = played.filter((r) => !ar || r.round === ar).map((r) => ({r, list: list.filter((a) => a.round === r.round)})).filter((g) => g.list.length);
+    return h('div', {class: 'sec'},
+      secHead('Все атаки ЛВК', h('div', {class: 'filters no-print'}, h('span', {class: 'fl', text: 'Раунд'}), roundSel, h('span', {class: 'fl', text: 'Игрок'}), playerSel)),
+      h('p', {class: 'lead'}, 'Кто кого атаковал: № нашего игрока на карте и № базы соперника. Оранжевое время: атака шла все 3:00 и снесла 90% или больше, но не всё.'),
+      distBar(list),
+      groups.length ? h('div', {class: 'agrid'}, groups.map((g) => attackGroupTable('Раунд ' + g.r.round + ' · ' + g.r.opponent + (g.r.state === 'Завершена' ? ' · ' + num(g.r.our_stars) + ' : ' + num(g.r.their_stars) + ' · ' + g.r.result : ' · ' + g.r.state), g.list)))
+        : h('div', {class: 'card empty', text: 'Атак пока нет'}));
+  }
+
+  // ---------- вкладка «КВ»
+  function renderKv() {
+    const root = $('kv-root');
+    const mo = MO();
+    const wars = T('wars').filter((w) => w.type === 'КВ').sort((a, b) => String(a.end).localeCompare(String(b.end)));
+    $('tab-kv').classList.toggle('skip', !wars.length);
+    if (!wars.length) {
+      root.replaceChildren(h('div', {class: 'card empty', style: 'padding:22px', text: 'КВ в месяце «' + (mo.month_name || '') + '» ещё не было. Пока идёт ЛВК, клановых войн нет: они начнутся после неё. Здесь будут игроки КВ, звёзды по войнам и все атаки, считаются только атаки.'}));
+      return;
+    }
+    const kv = T('kv').slice().sort((a, b) => a.place - b.place);
+    const out = [];
+    const w = wars.filter((x) => x.result === 'Победа').length, l = wars.filter((x) => x.result === 'Поражение').length, d = wars.filter((x) => x.result === 'Ничья').length;
+    const used = wars.reduce((a, x) => a + (x.our_attacks || 0), 0), poss = wars.reduce((a, x) => a + (x.attacks_possible || 0), 0);
+    const att = T('month_attacks');
+    out.push(h('p', {class: 'lead'}, 'Клановые войны этого месяца, отдельно от ЛВК. Считаются только атаки: принесённые звёзды, разрушение и пропуски, защита в КВ в рейтинг не входит. Дружеские войны не считаются.'));
+    out.push(h('div', {class: 'kpis'},
+      kpi('Войн КВ', num(wars.length), 'за месяц'),
+      kpi('Победы : поражения', num(w) + ' : ' + num(l), 'ничьих: ' + num(d)),
+      kpi('Атаки', num(used) + ' из ' + num(poss), poss ? 'использовано ' + pct(100 * used / poss) : ''),
+      kpi('Звёзд за атаку', att.length ? num(att.reduce((a, x) => a + x.stars, 0) / att.length, 2) : '–', att.length ? 'трёшек: ' + pct(100 * att.filter((x) => x.stars === 3).length / att.length) : '')));
+    out.push(h('div', {class: 'two'},
+      h('div', {class: 'card chart'}, h('h3', {text: 'Звёзды КВ по войнам'}),
+        h('div', {class: 'legend'}, h('span', null, h('i', {style: 'background:var(--accent)'}), 'Мы'), h('span', null, h('i', {style: 'background:var(--blue)'}), 'Соперник')),
+        barsChart(wars.map((x) => ({label: ddmm(x.end), sub: x.opponent, a: x.our_stars, b: x.their_stars, title: ddmm(x.end) + ', ' + x.opponent + ': ' + x.our_stars + ' : ' + x.their_stars})), {aria: 'Звёзды КВ по войнам', slots: 3})),
+      h('div', {class: 'card box'}, h('h3', {class: 'box-h', text: 'Войны КВ'}),
+        table([
+          {title: 'Дата', render: (r) => ddmm(r.end), align: 'l'},
+          {title: 'Соперник', key: 'opponent', align: 'l', cls: 'name'},
+          {title: 'Счёт', render: (r) => num(r.our_stars) + ' : ' + num(r.their_stars)},
+          {title: 'Разрушение', render: (r) => pct(r.our_destruction) + ' : ' + pct(r.their_destruction), opt: true},
+          {title: 'Атак', render: (r) => num(r.our_attacks) + ' из ' + num(r.attacks_possible)},
+          {title: 'Итог', align: 'l', render: (r) => chip(r.result, RESULT[r.result] || 'neutral')},
+        ], wars.slice().reverse(), {bare: true}))));
+    out.push(h('div', {class: 'sec'}, secHead('Игроки КВ', hint('только атаки')),
+      table([
+        {title: 'Место', render: (r) => medal(r.place), align: 'c'},
+        {title: 'Игрок', key: 'name', align: 'l', cls: 'name', sticky: true},
+        {title: 'Рейтинг', render: (r) => h('b', {text: num(r.rating_kv, 2)})},
+        {title: '★' + NB + 'принёс', key: 'new_kv'},
+        {title: 'Войн', key: 'wars_kv', opt: true},
+        {title: 'Атак', key: 'attacks_kv', opt: true},
+        {title: 'Пропущено', render: (r) => num(r.missed_kv), cls: (r) => r.missed_kv ? 'neg' : 'mut'},
+        {title: 'Трёшки', render: (r) => pct(r.three_rate_kv), opt: true},
+        {title: 'Разрушение', render: (r) => pct(r.avg_destruction_kv), opt: true},
+        {title: 'Не хватило времени', render: (r) => num(r.timeouts_kv), cls: (r) => r.timeouts_kv ? 'wrn' : 'mut', opt: true},
+      ], kv, {empty: 'КВ в этом месяце пока не было'})));
+    if (att.length) {
+      const byWar = {};
+      att.forEach((a) => { (byWar[a.end] = byWar[a.end] || []).push(a); });
+      out.push(h('div', {class: 'sec'}, secHead('Все атаки КВ', null), distBar(att),
+        h('div', {class: 'agrid'}, Object.keys(byWar).sort().reverse().map((end) => {
+          const wr = wars.find((x) => x.end === end) || {};
+          return attackGroupTable(ddmm(end) + ' · ' + (wr.opponent || byWar[end][0].opponent || '') + (wr.result ? ' · ' + num(wr.our_stars) + ' : ' + num(wr.their_stars) + ' · ' + wr.result : ''), byWar[end]);
+        }))));
+    }
+    root.replaceChildren(...out);
+  }
+
+  // ---------- вкладка «Рейтинговые бои»
+  function renderRanked() {
+    const root = $('ranked-root');
+    const rk = T('ranked').slice().sort((a, b) => a.place - b.place);
+    const mo = MO(), c = mo.ranked_coef || {};
+    const size = mo.cwl_size || 15;
+    const maxP = Math.max(1, ...rk.map((r) => r.priority || 0));
+    const multiWeek = rk.some((r) => (r.weeks || 0) > 1);
+    const out = [];
+    out.push(h('p', {class: 'lead'}, 'Кто тренируется: сколько атак игрок сделал в своей лиге за месяц и сколько из лимита. ', h('b', {text: 'Приоритет на ЛВК'}),
+      ' = атаки × коэффициент лиги: Легенда I ×' + coefTxt(c['Legend League I']) + ', Легенда II ×' + coefTxt(c['Legend League II']) + ', Легенда III ×' + coefTxt(c['Legend League III']) + ', остальные ×' + coefTxt(mo.ranked_other) +
+      '. В легендах оборона сильнее и герои слабее, поэтому там атаки весят больше. ', h('b', {text: 'Кандидаты в состав ЛВК'}), ': первые ' + size + ' по приоритету среди тех, кто играл. В рейтинг месяца не входит.'));
+    out.push(h('div', {class: 'kpis'},
+      kpi('Сейчас в легендах', num(rk.filter((r) => r.legend_now).length), 'из ' + num(rk.length) + ' игроков'),
+      kpi('Играли в этом месяце', num(rk.filter((r) => r.attacks).length), 'не играли: ' + num(rk.filter((r) => !r.attacks).length)),
+      kpi('Атак за месяц', num(rk.reduce((a, r) => a + r.attacks, 0)), 'из ' + num(rk.reduce((a, r) => a + r.max, 0)) + ' возможных'),
+      kpi('Кандидатов в состав', num(rk.filter((r) => r.candidate).length), 'из ' + size + ' мест в ЛВК')));
+    const rows = [];
+    let lastCand = -1;
+    rk.forEach((r, i) => { if (r.candidate) lastCand = i; });
+    rk.forEach((r, i) => { rows.push(r); if (i === lastCand && i < rk.length - 1) rows.push({__group: 'Ниже: не попадают в состав по приоритету'}); });
+    out.push(table([
+      {title: 'Место', render: (r) => medal(r.place), align: 'c'},
+      {title: 'Игрок', key: 'name', align: 'l', cls: 'name', sticky: true},
+      {title: 'В состав', align: 'c', render: (r) => r.candidate ? chip('✓', 'good') : '', opt: true},
+      {title: 'Лига сейчас', align: 'l', render: (r) => chip(r.league_now, r.legend_now ? 'leg' : 'neutral')},
+      {title: 'Атаки из лимита', render: (r) => bar(r.attacks, r.max || 1, num(r.attacks) + ' из ' + num(r.max), 'l'), w: '150px', opt: true},
+      {title: 'Приоритет', render: (r) => bar(r.priority, maxP, num(r.priority, 1)), w: '120px'},
+      {title: 'Активность', align: 'l', render: (r) => chip(r.activity, ACT[r.activity]), opt: true},
+      {title: 'Оценка ЛВК', align: 'l', render: (r) => { const p = verdictOf(r.tag); return p && p.attacks ? verdictChip(p.verdict, p.notes) : h('span', {class: 'mut', text: '–'}); }, opt: true},
+      {title: 'Недель в легендах', render: (r) => num(r.legend_weeks), cls: (r) => r.legend_weeks ? '' : 'mut', opt: true},
+      {title: '★ за атаку', render: (r) => num(r.ranked_avg_stars, 2), opt: true},
+      {title: 'Трёшки', render: (r) => r.ranked_three_rate === null || r.ranked_three_rate === undefined ? '' : pct(r.ranked_three_rate), opt: true},
+      {title: 'По неделям', key: 'weeks_text', align: 'l', cls: 'wrap mut', hide: !multiWeek, opt: true},
+    ], rows, {empty: 'Данных о рейтинговых боях пока нет'}));
+    root.replaceChildren(...out);
+  }
+
+  // ---------- общее
+  function paintHeader() {
+    const m = B.meta || {}, cl = CL(), mo = MO();
+    const name = m.clan_name || (cl && cl.name) || 'Scarlet Agony';
+    $('clan-name').textContent = name;
+    $('sub').textContent = (cl ? cl.war_league + ' · ' : '') + 'данные на ' + when(m.fetched_at);
+    $('print-head').textContent = name + ' · ' + (mo.month_name || '') + (cl ? ' · ' + cl.war_league : '') + ' · данные на ' + when(m.fetched_at);
+    $('foot-when').textContent = 'Данные на ' + when(m.fetched_at) + ' · ' + (mo.month_name || '') + ' (' + (mo.window || '') + ')';
+    if (m.static) $('foot-lan').replaceChildren(h('span', null, 'Обновляется само примерно каждые 30 минут',
+      m.actions_url ? [' · ', h('a', {href: m.actions_url, target: '_blank', rel: 'noopener'}, 'обновить сейчас на GitHub')] : null,
+      LOCKED_SITE ? [' · ', h('a', {href: '#', onclick: (e) => { e.preventDefault(); keyClear(); location.reload(); }}, 'выйти на этом устройстве')] : null));
+    else $('foot-lan').textContent = m.lan_url ? 'С телефона в домашнем Wi-Fi: ' + m.lan_url : '';
+    const names = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+    const sel = $('month-pick');
+    sel.replaceChildren(...(m.months || [m.month]).map((x) => new Option(names[Number(x.slice(5, 7)) - 1] + ' ' + x.slice(0, 4), x)));
+    sel.value = m.month;
+    const c = mo.ranked_coef || {};
+    $('m-cwlw').textContent = coefTxt(mo.cwl_weight || 1.5);
+    $('m-coef').textContent = 'Легенда I ×' + coefTxt(c['Legend League I']) + ', Легенда II ×' + coefTxt(c['Legend League II']) + ', Легенда III ×' + coefTxt(c['Legend League III']) + ', остальные ×' + coefTxt(mo.ranked_other);
+    $('m-size').textContent = mo.cwl_size || 15;
+  }
+  function showTab(name) {
+    state.tab = name;
+    document.querySelectorAll('.tab-btn').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name ? 'true' : 'false'));
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.id === 'tab-' + name));
+    if (!PRINT) history.replaceState(null, '', STATIC() ? '?tab=' + name : '?month=' + ((B.meta || {}).month || '') + '&tab=' + name);
+  }
+  function renderAll() {
+    paintHeader();
+    [renderMonth, renderCwl, renderKv, renderRanked].forEach((f) => { try { f(); } catch (e) { console.error(e); } });
+  }
+  function setMsg(text, kind) { const el = $('msg'); el.textContent = text || ''; el.className = 'msg ' + (kind || ''); }
+  function setBundle(b, keep) { B = {tables: b.tables, meta: b.meta}; if (!keep) { state.round = 0; state.atkRound = 0; state.atkPlayer = ''; } renderAll(); showTab(state.tab); }
+
+  async function refresh() {
+    if (STATIC()) { setMsg('Загружаю последнюю версию…', 'busy'); location.reload(); return; }
+    const btn = $('btn-refresh');
+    btn.disabled = true;
+    setMsg('Обновляю: Мак скачивает свежие данные из игры, это может занять минуту…', 'busy');
+    try {
+      const r = await fetch('/api/refresh?month=' + encodeURIComponent((B.meta || {}).month || ''), {method: 'POST'});
+      const b = await r.json();
+      if (b.tables) setBundle(b, true);
+      if (r.ok && b.ok) setMsg('Готово: данные на ' + when(b.meta.fetched_at) + '.', 'ok');
+      else setMsg('Не получилось обновить: ' + (b.error || b.message || r.status), 'err');
+    } catch (e) { setMsg('Сайт не ответил: ' + e.message, 'err'); }
+    btn.disabled = false;
+  }
+  async function exportPdf() {
+    if (STATIC()) { setMsg('Открываю печать: выбери «Сохранить как PDF».', 'busy'); printInBrowser(); return; }
+    const btn = $('btn-pdf');
+    btn.disabled = true;
+    setMsg('Делаю PDF со всеми вкладками…', 'busy');
+    try {
+      const r = await fetch('/api/pdf?month=' + encodeURIComponent((B.meta || {}).month || ''));
+      if (r.status === 501) {
+        setMsg('Chrome не найден: открываю печать, там выбери «Сохранить как PDF».', 'busy');
+        printInBrowser();
+        btn.disabled = false; return;
+      }
+      if (!r.ok) { let e = r.status; try { e = (await r.json()).error; } catch (x) {} throw new Error(e); }
+      const blob = await r.blob();
+      const cd = r.headers.get('Content-Disposition') || '';
+      const name = decodeURIComponent(cd.split("UTF-8''")[1] || 'lvk.pdf');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setMsg('PDF готов: «' + name + '». Он в Загрузках и в папке LVK/PDF.', 'ok');
+    } catch (e) { setMsg('PDF не получился: ' + e.message, 'err'); }
+    btn.disabled = false;
+  }
+  async function pickMonth() {
+    const m = $('month-pick').value;
+    if (STATIC()) { location.href = (m === B.meta.latest ? 'index.html' : m + '.html') + '?tab=' + state.tab; return; }
+    setMsg('Загружаю…', 'busy');
+    try { setBundle(await (await fetch('/api/data?month=' + encodeURIComponent(m))).json()); setMsg(''); }
+    catch (e) { setMsg('Не загрузилось: ' + e.message, 'err'); }
+  }
+  function fitPage(cb) {  // одна длинная страница во всю ширину таблиц
+    const need = Math.max(1280, ...Array.from(document.querySelectorAll('table.t')).map((t) => t.scrollWidth + 76));
+    document.body.style.width = need + 'px';
+    requestAnimationFrame(() => {
+      const hgt = Math.ceil(document.documentElement.scrollHeight) + 40;
+      let st = $('page-size');
+      if (!st) { st = document.createElement('style'); st.id = 'page-size'; document.head.appendChild(st); }
+      st.textContent = '@page { size: ' + need + 'px ' + hgt + 'px; margin: 0 }';
+      if (cb) setTimeout(cb, 60);
+    });
+  }
+  function printInBrowser() {  // PDF средствами браузера: все вкладки подряд, потом страница возвращается как была
+    PRINT = true;
+    document.body.classList.add('print');
+    renderAll();
+    const done = () => {
+      PRINT = false;
+      document.body.classList.remove('print');
+      document.body.style.width = '';
+      const st = $('page-size');
+      if (st) st.remove();
+      renderAll(); showTab(state.tab); setMsg('');
+    };
+    (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => fitPage(() => {
+      window.addEventListener('afterprint', done, {once: true});
+      window.print();
+    }));
+  }
+
+  // ---------- пароль: данные зашифрованы (AES-GCM), ключ из пароля через PBKDF2, как в lvk.py
+  const LOCKED_SITE = !!B.enc;
+  const KEY_NAME = 'lvk-key';
+  const b64d = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+  const b64e = (u8) => btoa(Array.from(u8, (c) => String.fromCharCode(c)).join(''));
+  function keyGet() { for (const st of ['localStorage', 'sessionStorage']) { try { const v = window[st].getItem(KEY_NAME); if (v) return v; } catch (e) {} } return null; }
+  function keySet(v, keep) { try { window[keep ? 'localStorage' : 'sessionStorage'].setItem(KEY_NAME, v); } catch (e) {} }
+  function keyClear() { for (const st of ['localStorage', 'sessionStorage']) { try { window[st].removeItem(KEY_NAME); } catch (e) {} } }
+  async function openWith(raw, enc) {
+    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    const pt = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64d(enc.iv)}, key, b64d(enc.ct));
+    return JSON.parse(new TextDecoder().decode(pt));
+  }
+  async function deriveRaw(pw, enc) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+    return new Uint8Array(await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: b64d(enc.salt), iterations: enc.iter}, base, 256));
+  }
+  async function unlock() {
+    const enc = B.enc;
+    if (!(window.crypto && crypto.subtle)) { document.body.classList.add('locked'); $('lock-err').textContent = 'Этот браузер не умеет открывать закрытые страницы, открой сайт по https'; return; }
+    const saved = keyGet();
+    if (saved) { try { B = await openWith(b64d(saved), enc); start(); return; } catch (e) { keyClear(); } }
+    document.body.classList.add('locked');
+    $('lock-pw').focus();
+    $('lock-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = $('lock-btn');
+      btn.disabled = true; btn.textContent = 'Открываю…'; $('lock-err').textContent = '';
+      try {
+        const raw = await deriveRaw($('lock-pw').value, enc);
+        B = await openWith(raw, enc);
+        keySet(b64e(raw), $('lock-keep').checked);
+        document.body.classList.remove('locked');
+        start();
+      } catch (e) {
+        $('lock-err').textContent = 'Неверный пароль';
+        btn.disabled = false; btn.textContent = 'Открыть';
+        $('lock-pw').select();
+      }
+    });
+  }
+
+  let started = false;
+  function start() {
+    if (started) return;
+    started = true;
+    if (PRINT) document.body.classList.add('print');
+    renderAll();
+    showTab(['month', 'cwl', 'kv', 'ranked', 'method'].includes(state.tab) ? state.tab : 'month');
+    document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+    $('btn-refresh').addEventListener('click', refresh);
+    $('btn-pdf').addEventListener('click', exportPdf);
+    $('month-pick').addEventListener('change', pickMonth);
+    if (STATIC()) $('btn-refresh').title = 'Данные собираются сами каждые 30 минут, кнопка подгружает последнюю версию';
+    if (PRINT) (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => setTimeout(fitPage, 60));
+  }
+  document.addEventListener('DOMContentLoaded', () => { if (LOCKED_SITE) unlock(); else start(); });
+})();
+</script>
+</body></html>

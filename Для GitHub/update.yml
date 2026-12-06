@@ -1,0 +1,141 @@
+# Каждые 30 минут: свежие данные из игры, история (зашифрована) в ветку data, новый сайт на GitHub Pages.
+# Ключ игры (COC_TOKEN) и пароль сайта (SITE_PASSWORD) лежат в секретах и в репозиторий не попадают.
+# Статистика в репозитории и на сайте зашифрована паролем, без него видно только окно входа.
+name: Обновить статистику
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"   # каждые 30 минут, время UTC; GitHub иногда запускает с опозданием
+  workflow_dispatch:
+    inputs:
+      bonus:
+        description: "Бонусов у лиги: число из игры (пусто: не менять, «-»: убрать)"
+        required: false
+        default: ""
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pages: read
+      actions: write
+    outputs:
+      deploy: ${{ steps.check.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Проверка настроек
+        id: check
+        env:
+          COC_TOKEN: ${{ secrets.COC_TOKEN }}
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ok=true
+          if [ -z "$COC_TOKEN" ]; then
+            echo "::warning::Нет секрета COC_TOKEN, ключа игры (Settings → Secrets and variables → Actions)"
+            ok=false
+          fi
+          if [ -z "$SITE_PASSWORD" ]; then
+            echo "::warning::Нет секрета SITE_PASSWORD, пароля сайта (Settings → Secrets and variables → Actions)"
+            ok=false
+          fi
+          pages=true
+          if ! gh api "repos/$GITHUB_REPOSITORY/pages" > /dev/null 2>&1; then
+            echo "::warning::Сайт не включён (Settings → Pages → Source: GitHub Actions)"
+            pages=false
+          fi
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+          if [ "$ok" = true ] && [ "$pages" = true ]; then echo "deploy=true" >> "$GITHUB_OUTPUT"; else echo "deploy=false" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-python@v6
+        if: steps.check.outputs.ok == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Шифрование
+        if: steps.check.outputs.ok == 'true'
+        run: python3 -m pip install --quiet --disable-pip-version-check cryptography
+
+      - name: Вернуть историю
+        if: steps.check.outputs.ok == 'true'
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+        run: |
+          if git fetch -q --depth=1 origin data:refs/remotes/origin/data 2> /dev/null; then
+            git show origin/data:data.enc > "$RUNNER_TEMP/data.enc"
+            python3 lvk.py unpack-data "$RUNNER_TEMP/data.enc" || echo "::warning::Старую историю не удалось расшифровать, сбор начнётся заново"
+          else
+            echo "Истории ещё нет: это первый запуск"
+          fi
+
+      - name: Число бонусов
+        if: steps.check.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && inputs.bonus != ''
+        env:
+          BONUS: ${{ inputs.bonus }}
+        run: |
+          python3 lvk.py set-bonus "$BONUS"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add config.json
+          if ! git diff --cached --quiet; then
+            git commit -q -m "бонусов у лиги: $BONUS"
+            git push -q
+          fi
+
+      - name: Свежие данные из игры
+        if: steps.check.outputs.ok == 'true'
+        env:
+          COC_TOKEN: ${{ secrets.COC_TOKEN }}
+          COC_API: https://cocproxy.royaleapi.dev/v1   # сервер RoyaleAPI с постоянным IP 45.79.218.79
+        run: python3 lvk.py collect
+
+      - name: Сохранить историю
+        if: steps.check.outputs.ok == 'true'
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+        run: |
+          python3 lvk.py pack-data "$RUNNER_TEMP/data.enc"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          blob=$(git hash-object -w "$RUNNER_TEMP/data.enc")
+          tree=$(printf '100644 blob %s\tdata.enc\n' "$blob" | git mktree)
+          commit=$(git commit-tree "$tree" -m "история, зашифрована ($(date -u '+%Y-%m-%d %H:%M') UTC)")
+          git push -q --force origin "$commit:refs/heads/data"
+
+      - name: Собрать сайт
+        if: steps.check.outputs.deploy == 'true'
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+        run: python3 lvk.py static _site
+
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.check.outputs.deploy == 'true'
+        with:
+          path: _site
+
+      - name: Не дать GitHub выключить расписание
+        if: steps.check.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/update.yml/enable" > /dev/null 2>&1 || true
+
+  deploy:
+    needs: collect
+    if: needs.collect.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
