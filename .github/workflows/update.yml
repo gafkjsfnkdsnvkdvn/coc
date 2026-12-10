@@ -1,4 +1,4 @@
-# Каждые 30 минут: свежие данные из игры, история (зашифрована) в ветку data, новый сайт на GitHub Pages.
+# Каждые 30 минут: свежие данные из игры, история (зашифрована) в ветку data, новый сайт и PDF на GitHub Pages.
 # Ключ игры (COC_TOKEN) и пароль сайта (SITE_PASSWORD) лежат в секретах и в репозиторий не попадают.
 # Статистика в репозитории и на сайте зашифрована паролем, без него видно только окно входа.
 name: Обновить статистику
@@ -7,11 +7,6 @@ on:
   schedule:
     - cron: "7,37 * * * *"   # каждые 30 минут, время UTC; GitHub иногда запускает с опозданием
   workflow_dispatch:
-    inputs:
-      bonus:
-        description: "Бонусов у лиги: число из игры (пусто: не менять, «-»: убрать)"
-        required: false
-        default: ""
 
 concurrency:
   group: update
@@ -75,20 +70,6 @@ jobs:
             echo "Истории ещё нет: это первый запуск"
           fi
 
-      - name: Число бонусов
-        if: steps.check.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && inputs.bonus != ''
-        env:
-          BONUS: ${{ inputs.bonus }}
-        run: |
-          python3 lvk.py set-bonus "$BONUS"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add config.json
-          if ! git diff --cached --quiet; then
-            git commit -q -m "бонусов у лиги: $BONUS"
-            git push -q
-          fi
-
       - name: Свежие данные из игры
         if: steps.check.outputs.ok == 'true'
         env:
@@ -114,6 +95,31 @@ jobs:
         env:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
         run: python3 lvk.py static _site
+
+      - uses: actions/cache@v4
+        if: steps.check.outputs.deploy == 'true'
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.63.0-${{ runner.os }}
+
+      - name: Браузер для PDF
+        id: pw
+        if: steps.check.outputs.deploy == 'true'
+        continue-on-error: true
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check playwright==1.63.0 pypdf
+          python3 -m playwright install --with-deps chromium > /dev/null
+          sudo apt-get install -y -qq fonts-noto-core fonts-noto-color-emoji > /dev/null
+
+      - name: PDF для кнопок «Экспорт»
+        if: steps.check.outputs.deploy == 'true' && steps.pw.outcome == 'success'
+        continue-on-error: true
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+        run: |
+          SITE_PASSWORD= python3 lvk.py static "$RUNNER_TEMP/plain"
+          python3 lvk.py pdfs _site "$RUNNER_TEMP/plain"
+          rm -rf "$RUNNER_TEMP/plain"
 
       - uses: actions/upload-pages-artifact@v5
         if: steps.check.outputs.deploy == 'true'
