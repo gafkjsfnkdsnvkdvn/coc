@@ -110,8 +110,9 @@ jobs:
           python3 -m pip install --quiet --disable-pip-version-check playwright==1.63.0 pypdf
           # без --with-deps: на свежем Ubuntu части старых шрифтовых пакетов Playwright нет, а библиотеки для Chromium на раннере уже стоят
           python3 -m playwright install chromium > /dev/null || echo "Chromium не скачался, lvk.py возьмёт Chrome, который уже стоит на раннере"
-          # Noto для редких символов в никах; не обязательны, без них PDF всё равно соберётся
-          sudo apt-get install -y -qq fonts-noto-core fonts-noto-color-emoji > /dev/null 2>&1 || { sudo apt-get update -qq > /dev/null && sudo apt-get install -y -qq fonts-noto-core fonts-noto-color-emoji > /dev/null; } || echo "Шрифты Noto не установились, будут запасные"
+          # Noto для редких символов в никах, Noto CJK для китайских и японских знаков и широких букв вроде «Ａ Ｎ Ｇ Ｅ Ｌ»;
+          # не обязательны, без них PDF всё равно соберётся (только такие знаки будут квадратиками)
+          sudo apt-get install -y -qq fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji > /dev/null 2>&1 || { sudo apt-get update -qq > /dev/null && sudo apt-get install -y -qq fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji > /dev/null; } || echo "Шрифты Noto не установились, будут запасные"
 
       - name: PDF для кнопок «Экспорт»
         if: steps.check.outputs.deploy == 'true' && steps.pw.outcome == 'success'
