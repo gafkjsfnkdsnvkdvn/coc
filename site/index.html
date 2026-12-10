@@ -156,6 +156,16 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-varian
 .podium .pv { font-variant-numeric: tabular-nums; font-weight: 600; }
 .podium .pg { font-variant-numeric: tabular-nums; color: var(--faint); font-size: 12.5px; min-width: 3.4em; text-align: right; }
 .podium .ph { color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.top3 { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; margin: 0 0 24px; }
+.t3 { padding: 14px 16px; display: flex; gap: 12px; align-items: flex-start; }
+.t3 .k { color: var(--muted); font-size: 12px; font-weight: 600; }
+.t3 .n { font-weight: 650; font-size: 15px; line-height: 1.3; margin-top: 2px; overflow-wrap: anywhere; }
+.t3 .s { color: var(--muted); font-size: 12px; margin-top: 3px; }
+.t3.first { border-color: var(--accent); }
+.t3.first .n { font-family: var(--serif); font-weight: 400; font-size: 22px; }
+@media (max-width: 760px) { .top3 { grid-template-columns: 1fr; } }
+body.print.only-cwl .tab:not(#tab-cwl) { display: none !important; }
+body.print.only-cwl #tab-cwl .print-title { border-top: 0; padding-top: 0; }
 .awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 0 0 24px; }
 .aw { padding: 14px 16px; display: flex; gap: 12px; align-items: flex-start; }
 .aw svg { flex: none; width: 34px; height: 34px; }
@@ -293,6 +303,7 @@ body.print .foot { max-width: none; padding: 0 36px 30px; }
     <div class="actions">
       <select id="month-pick" aria-label="Месяц"></select>
       <button class="btn primary" id="btn-refresh">Обновить</button>
+      <button class="btn" id="btn-cwl-pdf" hidden>Экспорт ЛВК</button>
       <button class="btn" id="btn-pdf"><span class="lg">Экспорт в </span>PDF</button>
     </div>
   </div>
@@ -316,7 +327,7 @@ body.print .foot { max-width: none; padding: 0 36px 30px; }
         <li><b>Отдал</b>: звёзды лучшей атаки соперника по базе игрока. Если базу не атаковали, игрок ничего не отдал.</li>
         <li><b>Рейтинг</b> = принёс − отдал + (разрушение в атаке − разрушение своей базы) / 100 − 1 за каждую пропущенную атаку. При полном равенстве выше тот, чью базу сносили дольше.</li>
         <li>Война, которая ещё идёт, засчитывается игроку только после его атаки.</li>
-        <li><b>Не хватило времени</b>: атака шла все 3:00 и снесла 90% или больше, но не всё. <b>Снесли быстро</b>: базу взяли на 3 звезды за 2:30 или быстрее, такую базу пора менять.</li>
+        <li><b>Снесли быстро</b>: базу взяли на 3 звезды за 2:30 или быстрее, такую базу пора менять.</li>
       </ul>
       <h3>Оценка игрока в ЛВК</h3>
       <ul class="vl">
@@ -329,9 +340,7 @@ body.print .foot { max-width: none; padding: 0 36px 30px; }
         <li><span class="chip solid-bad">Ненадёжный</span> два пропуска и больше или пропущена половина войн.</li>
         <li><span class="chip dashed">Мало данных</span> пока сыграна одна война.</li>
       </ul>
-      <p>Метки рядом с оценкой: <span class="tag warn">не хватило времени ×1</span> атака шла все 3:00 и снесла 90% или больше, но не всё; <span class="tag bad">снесли быстро ×1</span> базу взяли на 3★ за 2:30 или быстрее, пора менять базу; <span class="tag good">база держит</span> база отдаёт в среднем 1,5★ или меньше. Кто ещё не атаковал в идущем раунде, показано строкой над таблицей игроков.</p>
-      <h3>Бонусы ЛВК</h3>
-      <p>Бонусов столько, сколько даёт лига, плюс 1 за каждую выигранную войну. Число бонусов лиги вписывается на вкладке «ЛВК» в карточке «Бонусов у лиги» (потом её можно изменить). Кандидаты: столько первых по рейтингу ЛВК, сколько бонусов, среди тех, кто атаковал.</p>
+      <p>Метки рядом с оценкой: <span class="tag bad">снесли быстро ×1</span> базу взяли на 3★ за 2:30 или быстрее, пора менять базу; <span class="tag good">база держит</span> база отдаёт в среднем 1,5★ или меньше. Кто ещё не атаковал в идущем раунде, показано строкой над таблицей игроков.</p>
       <h3>КВ</h3>
       <p>В КВ считаются только атаки: принесённые звёзды, разрушение и пропуски. Защита в КВ в рейтинг не входит. Дружеские войны не считаются.</p>
       <h3>Рейтинговые бои</h3>
@@ -419,7 +428,6 @@ body.print .foot { max-width: none; padding: 0 36px 30px; }
     const out = notes.split('; ').map((n) => {
       let m;
       if (/^трёшки в /.test(n) || /^пропустил атак/.test(n)) return null;  // это уже есть в колонках «Трёшки» и «Пропуск»
-      if ((m = n.match(/^не хватило времени: (\d+)/))) return ['warn', 'не хватило времени ×' + m[1], 'атака шла все 3:00 и снесла 90% или больше, но не всё: ' + m[1]];
       if ((m = n.match(/^базу снесли быстро: (\d+)/))) return ['bad', 'снесли быстро ×' + m[1], 'базу взяли на 3★ за 2:30 или быстрее: ' + m[1] + '. Пора менять базу'];
       if (n.startsWith('в текущей войне')) return null;  // показано строкой «ещё не атаковали» над таблицей
       if (n === 'база держит') return ['good', 'база держит', 'база отдаёт в среднем 1,5★ или меньше'];
@@ -620,44 +628,30 @@ body.print .foot { max-width: none; padding: 0 36px 30px; }
         {title: 'Атак КВ', key: 'att_kv', hide: !hasKv, opt: true},
         {title: 'Пропущено', render: (r) => num(r.missed), cls: (r) => r.missed ? 'neg' : 'mut', opt: true},
         {title: 'Трёшки', render: (r) => pct(r.three_rate), opt: true},
-        {title: 'Не хватило времени', render: (r) => num(r.timeouts), cls: (r) => r.timeouts ? 'wrn' : 'mut', opt: true},
       ], mon, {empty: 'Пока никто не атаковал в этом месяце'})));
     root.replaceChildren(...out);
   }
 
   // ---------- вкладка «ЛВК»
-  async function saveBonus(val) {
-    setMsg('Сохраняю число бонусов…', 'busy');
-    try {
-      const r = await fetch('/api/settings?month=' + encodeURIComponent((B.meta || {}).month || ''), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({bonus_base: val})});
-      const b = await r.json();
-      if (!r.ok || !b.ok) throw new Error(b.error || r.status);
-      state.bonusEdit = false; setBundle(b, true); setMsg('Сохранено: бонусы пересчитаны.', 'ok');
-    } catch (e) { setMsg('Не сохранилось: ' + e.message, 'err'); }
+  // таймер до следующей ЛВК: регистрация открывается 1-го числа в 08:00 UTC
+  function nextCwlStart() {
+    const now = new Date();
+    let t = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 8);
+    if (t <= now.getTime()) t = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 8);
+    return t;
   }
-  function bonusCard(cl) {
-    if (STATIC()) {
-      const has = cl.bonus_total !== null && cl.bonus_total !== undefined, link = B.meta.actions_url;
-      if (PRINT && !has) return null;
-      return h('div', {class: 'card kpi bonus'}, h('div', {class: 'k', text: has ? 'Бонусов за сезон' : 'Бонусов у лиги'}),
-        has ? h('div', {class: 'v', text: num(cl.bonus_total)}) : h('div', {class: 'v small', text: 'пока не задано'}),
-        h('div', {class: 's'}, has ? 'лига ' + num(cl.bonus_base) + ' + победы ' + num(cl.wins) + ' ' : '',
-          link ? h('a', {href: link, target: '_blank', rel: 'noopener', class: 'no-print', title: 'Run workflow, впиши число в поле «Бонусов у лиги»'}, has ? 'изменить' : 'задать на GitHub') : null));
-    }
-    const set = cl.bonus_total !== null && cl.bonus_total !== undefined && !state.bonusEdit;
-    if (set) {
-      return h('div', {class: 'card kpi bonus'}, h('div', {class: 'k', text: 'Бонусов за сезон'}), h('div', {class: 'v', text: num(cl.bonus_total)}),
-        h('div', {class: 's'}, 'лига ' + num(cl.bonus_base) + ' + победы ' + num(cl.wins) + ' ',
-          h('button', {class: 'btn sm no-print', type: 'button', onclick: () => { state.bonusEdit = true; renderCwl(); }}, 'изменить')));
-    }
-    if (PRINT) return null;  // в PDF карточка без числа не нужна
-    const inp = h('input', {type: 'number', min: 0, max: 100, placeholder: 'число', value: cl.bonus_base === null || cl.bonus_base === undefined ? '' : cl.bonus_base, 'aria-label': 'Бонусов у лиги'});
-    const save = () => saveBonus(inp.value === '' ? null : Number(inp.value));
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
-    return h('div', {class: 'card kpi bonus'}, h('div', {class: 'k', text: 'Бонусов у лиги'}),
-      h('div', {class: 'row'}, inp, h('button', {class: 'btn sm', type: 'button', onclick: save}, 'Сохранить')),
-      h('div', {class: 's', text: 'Из игры: экран бонусов ЛВК. +1 за каждую победу добавится само.'}));
+  function timerText() {
+    const ms = Math.max(0, nextCwlStart() - Date.now()), m = Math.floor(ms / 60000);
+    const d = Math.floor(m / 1440), hh = Math.floor((m % 1440) / 60), mm = m % 60;
+    return (d ? d + NB + 'д ' : '') + hh + NB + 'ч ' + mm + NB + 'мин';
   }
+  function timerCard() {
+    const when = new Date(nextCwlStart());
+    const v = h('div', {class: 'v', id: 'cwl-timer', text: timerText()});
+    return h('div', {class: 'card kpi'}, h('div', {class: 'k', text: 'До следующей ЛВК'}), v,
+      h('div', {class: 's', text: 'регистрация ' + when.toLocaleString('ru-RU', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'})}));
+  }
+  setInterval(() => { const el = $('cwl-timer'); if (el) el.textContent = timerText(); }, 30000);
   // клетки по раундам: цифра и цвет, подробности во всплывающей подсказке
   const cellsHead = (title, rounds) => h('span', null, title, h('span', {class: 'cells head th-sub', 'aria-hidden': 'true'}, rounds.map((r) => h('span', {text: r.round}))));
   function cellLegend(items, cls) {
@@ -702,7 +696,7 @@ body.print .foot { max-width: none; padding: 0 36px 30px; }
       kpi('Победы : поражения', num(cl.wins) + ' : ' + num(cl.losses), 'ничьих: ' + num(cl.draws)),
       kpi('Атаки', num(cl.attacks_used) + ' из ' + num(cl.attacks_possible), 'пропущено: ' + num(cl.missed_total)),
       kpi('Звёзд за атаку', num(cl.avg_stars_per_attack, 2), 'трёшек: ' + pct(cl.three_rate)),
-      bonusCard(cl)));
+      timerCard()));
     // раунды
     const total = cl.rounds_total || 7;
     const cards = [];
@@ -745,18 +739,23 @@ body.print .foot { max-width: none; padding: 0 36px 30px; }
         ], st, {bare: true, rowClass: (r) => (r.is_us === true || r.is_us === 'true') ? 'us' : ''}))));
     // игроки
     const pl = T('players').filter((r) => r.attacks > 0).sort((a, b) => a.rank - b.rank);
-    const hasBonus = cl.bonus_total !== null && cl.bonus_total !== undefined;
+    if (pl.length) {
+      const done = /заверш/i.test(cl.group_state || '');
+      const line = (r) => 'рейтинг ' + num(r.rating, 2) + ' · ★' + NB + num(r.new_stars) + ' за ' + num(r.attacks) + ' атак · трёшки ' + pct(r.three_rate) + ' · разрушение ' + pct(r.avg_destruction) + (r.missed ? ' · пропусков ' + num(r.missed) : '');
+      const top = pl.slice(0, 3);
+      out.push(h('div', {class: 'sec'}, secHead('Лучший игрок ЛВК и топ-3', hint(done ? 'итог сезона' : 'пока сезон идёт, может измениться')),
+        h('div', {class: 'top3'}, top.map((r, k) => h('div', {class: 'card t3' + (k ? '' : ' first')}, medal(r.rank),
+          h('div', {style: 'min-width:0'}, h('div', {class: 'k', text: k ? r.rank + ' место' : (done ? 'Лучший игрок сезона' : 'Сейчас лучший игрок')}),
+            h('div', {class: 'n', text: r.name, title: r.name}), h('div', {class: 's', text: line(r)})))))));
+    }
     // кто ещё не атаковал в идущем раунде
     const waiting = rounds.filter((r) => r.state === 'Идёт').map((r) => {
       const lineup = T('defenses').filter((d) => d.round === r.round);
       const done = new Set(T('attacks').filter((a) => a.round === r.round).map((a) => a.attacker_tag));
       return {r, total: lineup.length, left: lineup.filter((d) => !done.has(d.player_tag)).sort((a, b) => a.pos - b.pos)};
     }).filter((w) => w.total);
-    const bonus = pl.filter((r) => r.bonus === 'да').map((r) => r.name);
-    out.push(h('div', {class: 'sec'}, secHead('Игроки ЛВК: оценка и бонусы', hint('за весь сезон')),
-      h('p', {class: 'lead'}, hasBonus ? [h('b', {text: 'Кандидаты на бонусы: '}), (bonus.length ? bonus.join(', ') : 'появятся после первых атак') + '. '] : null,
-        !hasBonus && !PRINT ? h('span', {class: 'no-print'}, h('b', {text: 'Бонусы: '}), 'задай число бонусов лиги в карточке «Бонусов у лиги» выше, и кандидаты появятся здесь. ') : null,
-        'Оценка ставится по вкладу за войну и по пропускам, подробно во вкладке «Как считается».'),
+    out.push(h('div', {class: 'sec'}, secHead('Игроки ЛВК: оценка', hint('за весь сезон')),
+      h('p', {class: 'lead'}, 'Оценка ставится по вкладу за войну и по пропускам, подробно во вкладке «Как считается».'),
       waiting.map((w) => h('div', {class: 'card live-note'}, w.left.length
         ? [h('b', {text: 'Раунд ' + w.r.round + ' идёт, ещё не атаковали ' + w.left.length + ' из ' + w.total + ': '}), w.left.map((d) => '№' + d.pos + ' ' + d.player).join(', ')]
         : h('b', {text: 'Раунд ' + w.r.round + ' идёт: все ' + w.total + ' уже атаковали.'}))),
@@ -764,7 +763,6 @@ body.print .foot { max-width: none; padding: 0 36px 30px; }
         {title: 'Место', render: (r) => medal(r.rank), align: 'c'},
         {title: 'Игрок', key: 'name', align: 'l', cls: 'name', sticky: true},
         {title: 'Оценка', align: 'l', cls: 'wrap', render: (r) => h('div', {class: 'verdict'}, verdictChip(r.verdict), noteTags(r.notes))},
-        {title: 'Бонус', align: 'c', hide: !hasBonus, render: (r) => r.bonus === 'да' ? chip('бонус', 'gold') : r.bonus ? chip('на грани', 'warn') : ''},
         {title: 'Рейтинг ЛВК', render: (r) => h('b', {text: num(r.rating, 2)}), tip: 'рейтинг только по ЛВК; на вкладке «Месяц» войны ЛВК умножены на 1,5 и добавлены КВ'},
         {title: 'Вклад', render: (r) => signed(r.contribution), cls: (r) => sCls(r.contribution), opt: true},
         {title: cellsHead('Звёзды по раундам', played), align: 'l', render: (r) => attackCells(r, played), opt: true},
@@ -861,7 +859,7 @@ body.print .foot { max-width: none; padding: 0 36px 30px; }
         {title: '→' + NB + '№', render: (a) => a.defender_pos ? num(a.defender_pos) : '', align: 'c', tip: 'номер базы соперника на карте'},
         {title: 'Звёзды', render: (a) => h('span', null, stars(a.stars), a.new_stars < a.stars ? h('span', {class: 'mut', text: ' (+' + a.new_stars + ')', title: 'новых звёзд: ' + a.new_stars}) : null)},
         {title: '%', render: (a) => pct(a.destruction)},
-        {title: 'Время', render: (a) => a.time || '', cls: (a) => a.timeout ? 'wrn' : ''},
+        {title: 'Время', render: (a) => a.time || ''},
         {title: 'Цель', key: 'defender', align: 'l', cls: 'opp', opt: true},
       ], list.slice().sort((a, b) => (a.attacker_pos || 99) - (b.attacker_pos || 99)), {bare: true, empty: 'Атак нет'}));
   }
@@ -929,7 +927,6 @@ body.print .foot { max-width: none; padding: 0 36px 30px; }
         {title: 'Пропущено', render: (r) => num(r.missed_kv), cls: (r) => r.missed_kv ? 'neg' : 'mut'},
         {title: 'Трёшки', render: (r) => pct(r.three_rate_kv), opt: true},
         {title: 'Разрушение', render: (r) => pct(r.avg_destruction_kv), opt: true},
-        {title: 'Не хватило времени', render: (r) => num(r.timeouts_kv), cls: (r) => r.timeouts_kv ? 'wrn' : 'mut', opt: true},
       ], kv, {empty: 'КВ в этом месяце пока не было'})));
     if (att.length) {
       const byWar = {};
@@ -1006,6 +1003,7 @@ body.print .foot { max-width: none; padding: 0 36px 30px; }
     state.tab = name;
     document.querySelectorAll('.tab-btn').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name ? 'true' : 'false'));
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.id === 'tab-' + name));
+    $('btn-cwl-pdf').hidden = name !== 'cwl';
     if (!PRINT) history.replaceState(null, '', STATIC() ? '?tab=' + name : '?month=' + ((B.meta || {}).month || '') + '&tab=' + name);
   }
   function renderAll() {
@@ -1070,13 +1068,16 @@ body.print .foot { max-width: none; padding: 0 36px 30px; }
       if (cb) setTimeout(cb, 60);
     });
   }
-  function printInBrowser() {  // PDF средствами браузера: все вкладки подряд, потом страница возвращается как была
+  function printInBrowser(only) {  // PDF средствами браузера: все вкладки подряд (или только одна), потом страница возвращается как была
     PRINT = true;
     document.body.classList.add('print');
+    const title0 = document.title;
+    if (only) { document.body.classList.add('only-' + only); const cl = CL(); document.title = 'ЛВК ' + (cl ? cl.season_name : '') + ' Scarlet Agony'; }
     renderAll();
     const done = () => {
       PRINT = false;
-      document.body.classList.remove('print');
+      document.body.classList.remove('print', 'only-cwl');
+      document.title = title0;
       document.body.style.width = '';
       const st = $('page-size');
       if (st) st.remove();
@@ -1140,6 +1141,7 @@ body.print .foot { max-width: none; padding: 0 36px 30px; }
     document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
     $('btn-refresh').addEventListener('click', refresh);
     $('btn-pdf').addEventListener('click', exportPdf);
+    $('btn-cwl-pdf').addEventListener('click', () => { setMsg('Открываю печать только ЛВК: выбери «Сохранить как PDF».', 'busy'); printInBrowser('cwl'); });
     $('month-pick').addEventListener('change', pickMonth);
     if (STATIC()) $('btn-refresh').title = 'Данные собираются сами каждые 30 минут, кнопка подгружает последнюю версию';
     if (PRINT) (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => setTimeout(fitPage, 60));
