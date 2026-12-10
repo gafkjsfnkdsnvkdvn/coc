@@ -25,6 +25,7 @@ import io
 import json
 import os
 import re
+import shutil
 import ssl
 import subprocess
 import sys
@@ -2011,7 +2012,62 @@ def static(out_dir=None):
     png = badge_png()
     if png:
         open(os.path.join(out_dir, "badge.png"), "wb").write(png)
+    img = os.path.join(SITE, "img")  # фото для топ-3 и обложки PDF
+    if os.path.isdir(img):
+        shutil.copytree(img, os.path.join(out_dir, "img"), dirs_exist_ok=True)
     print("Сайт собран: %s (месяцев: %d%s)" % (out_dir, len(months), ", зашифрован паролем" if key else ""))
+
+
+def static_pdfs(site_dir, plain_dir):
+    """PDF для кнопок «Экспорт»: Chromium без окна открывает страницы без пароля (plain_dir, их собирает
+    static без SITE_PASSWORD) и печатает обложку и каждую вкладку отдельным длинным листом.
+    На сайт (site_dir/pdf) кладутся копии, зашифрованные паролем сайта: без пароля PDF не открыть."""
+    from playwright.sync_api import sync_playwright
+    from pypdf import PdfReader, PdfWriter
+    key = site_key()
+    out = os.path.join(os.path.abspath(site_dir), "pdf")
+    os.makedirs(out, exist_ok=True)
+    plain = os.path.abspath(plain_dir)
+    made = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 1200, "height": 900})
+        page.emulate_media(media="print")  # мерить высоту листов в том же виде, в каком Chromium их напечатает
+        for month in available_months():
+            src = os.path.join(plain, month + ".html")
+            if not os.path.exists(src):
+                continue
+            for kind in ("all", "cwl"):
+                try:
+                    page.goto("file://%s?pdf=%s" % (src, kind))
+                    page.wait_for_function("window.__pdfReady === true", timeout=60000)
+                    sections = page.evaluate("window.__pdfSections()")
+                    if not sections:
+                        continue  # в этом месяце не было ЛВК
+                    if not page.evaluate("window.__pdfInfo.fontsOk"):
+                        print("PDF %s %s: шрифты Sofia Sans не загрузились, будут запасные" % (month, kind))
+                    writer = PdfWriter()
+                    for sec in sections:
+                        d = page.evaluate("(id) => window.__pdfShow(id)", sec)
+                        tall = d["h"] > 18000  # выше 18000 px (13500 pt) режем на листы: больше 14400 pt не все программы откроют
+                        pdf = page.pdf(width="%dpx" % d["w"], height="%dpx" % (18000 if tall else d["h"]),
+                                       print_background=True, margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
+                                       page_ranges=None if tall else "1")
+                        for p in PdfReader(io.BytesIO(pdf)).pages:
+                            writer.add_page(p)
+                    writer.add_metadata({"/Title": "Scarlet Agony", "/Author": "Scarlet Agony"})
+                    buf = io.BytesIO()
+                    writer.write(buf)
+                    name = os.path.join(out, "%s-%s.pdf" % (month, kind))
+                    if key:
+                        open(name + ".enc", "wb").write(encrypt_bytes(key, buf.getvalue()))
+                    else:
+                        open(name, "wb").write(buf.getvalue())
+                    made.append("%s-%s" % (month, kind))
+                except Exception as e:
+                    print("PDF %s %s не получился: %s" % (month, kind, e))
+        browser.close()
+    print("PDF собраны: %s" % (", ".join(made) or "ни одного"))
 
 
 def site_off():
@@ -2074,6 +2130,8 @@ if __name__ == "__main__":
         print(make_pdf(arg))
     elif cmd == "static":
         static(arg)
+    elif cmd == "pdfs":
+        static_pdfs(arg or "_site", sys.argv[3] if len(sys.argv) > 3 else "_plain")
     elif cmd == "pack-data":
         pack_data(arg)
     elif cmd == "unpack-data":
@@ -2082,4 +2140,4 @@ if __name__ == "__main__":
         save_settings({"bonus_base": None if (arg or "").strip() in ("", "-") else arg.strip()})
         print("Бонусов у лиги: %s" % (CFG.get("bonus_base", "не задано")))
     else:
-        raise SystemExit("Команды: collect, build, excel, install, uninstall, serve, site, site-off, pdf, static, set-bonus, pack-data, unpack-data")
+        raise SystemExit("Команды: collect, build, excel, install, uninstall, serve, site, site-off, pdf, static, pdfs, set-bonus, pack-data, unpack-data")
