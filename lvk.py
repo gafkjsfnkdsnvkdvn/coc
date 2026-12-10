@@ -2030,7 +2030,10 @@ def static_pdfs(site_dir, plain_dir):
     plain = os.path.abspath(plain_dir)
     made = []
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        try:
+            browser = pw.chromium.launch()
+        except Exception:
+            browser = pw.chromium.launch(channel="chrome")  # свой Chromium не скачался: Chrome, который уже стоит на раннере GitHub
         page = browser.new_page(viewport={"width": 1200, "height": 900})
         page.emulate_media(media="print")  # мерить высоту листов в том же виде, в каком Chromium их напечатает
         for month in available_months():
