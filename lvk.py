@@ -769,8 +769,6 @@ def characterize(r, top_rating, ended=False):
         notes.append("пропустил атак: %d" % r["missed"])
     if r["attacks"] >= 2 and (r["three_rate"] or 0) >= 70:
         notes.append("трёшки в %d%% атак" % r["three_rate"])
-    if r["timeouts"]:
-        notes.append("не хватило времени: %d" % r["timeouts"])
     if r["fast_falls"]:
         notes.append("базу снесли быстро: %d, сменить базу" % r["fast_falls"])
     elif r["defenses"] >= 2 and (r["avg_conceded"] or 0) <= 1.5:
