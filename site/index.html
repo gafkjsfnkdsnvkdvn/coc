@@ -461,6 +461,17 @@ body.print .pdf-cover { position: relative; height: var(--cover-h, 2136px); over
 .pdf-cover-meta b { color: var(--bone); font-weight: 600; }
 
 /* 12. Подвал и мелочи сайта ----------------------------------------- */
+.anti { margin: 0 0 24px; max-width: 760px; }
+.anti h3 { font: 800 24px/1 var(--display); margin: 0 0 10px; display: flex; align-items: center; gap: 10px; }
+.anti h3::before { content: ""; width: 5px; height: 20px; background: var(--scarlet-mark); flex: none; }
+.anti ol { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--rule-strong); }
+.anti li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start; gap: 2px 12px; padding: 10px 0 11px; border-bottom: 1px solid var(--rule); }
+.anti .n { font: 800 24px/1 var(--display); color: var(--scarlet-ink); }
+.anti bdi { display: block; font-weight: 700; font-size: 16px; line-height: 1.25; overflow-wrap: anywhere; }
+.anti .line { display: block; color: var(--ash); font-size: 13.5px; margin-top: 2px; }
+.anti .num { font: 800 26px/1 var(--display); color: var(--scarlet-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+body.print .anti h3 { font-size: 30px; } body.print .anti bdi { font-size: 20px; } body.print .anti .line { font-size: 15.5px; }
+body.print .anti .n, body.print .anti .num { font-size: 30px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .two > *, .agrid > * { min-width: 0; }
 .foot { max-width: 1360px; margin: 0 auto; padding: 8px 32px 40px; color: var(--ash); font-size: 13px; display: flex; gap: 8px 20px; flex-wrap: wrap; }
@@ -526,6 +537,7 @@ body.print .pdf-cover { position: relative; height: var(--cover-h, 2136px); over
         <li><b>Рейтинг</b> = принёс − отдал + (разрушение в атаке − разрушение своей базы) / 100 − 1 за каждую пропущенную атаку. При полном равенстве выше тот, чью базу сносили дольше.</li>
         <li>Война, которая ещё идёт, засчитывается игроку только после его атаки.</li>
         <li><b>Снесли быстро</b>: базу взяли на 3 звезды за 2:30 или быстрее, такую базу пора менять.</li>
+        <li><b>Оборона в ЛВК</b>: рейтинг баз по звёздам, которые база сохранила клану. За каждый раунд, где базу атаковали, это 3 минус отданные звёзды, раунды без атак не считаются. <b>Пора менять базу</b>: три базы, которые чаще всего сносили на 3★ (при равенстве выше та, которую чаще сносили быстро).</li>
       </ul>
       <h3>Оценка игрока в ЛВК</h3>
       <ul class="vl">
@@ -730,17 +742,18 @@ body.print .pdf-cover { position: relative; height: var(--cover-h, 2136px); over
   function defenseSummary() {
     const by = {};
     T('defenses').forEach((r) => {
-      const p = by[r.player_tag] || (by[r.player_tag] = {tag: r.player_tag, name: r.player, pos: r.pos, n: 0, hit: 0, stars: 0, destr: 0, fast: 0, held: 0, time: 0, tn: 0, rounds: []});
+      const p = by[r.player_tag] || (by[r.player_tag] = {tag: r.player_tag, name: r.player, pos: r.pos, n: 0, hit: 0, stars: 0, destr: 0, fast: 0, held: 0, threes: 0, time: 0, tn: 0, rounds: []});
       p.n++; p.pos = r.pos; p.rounds.push(r);
       if (r.hits) {
         p.hit++; p.stars += Number(r.stars) || 0; p.destr += Number(r.destruction) || 0;
         if (r.verdict === 'Снесли быстро') p.fast++;
-        if (Number(r.stars) < 3) p.held++;
+        if (Number(r.stars) < 3) p.held++; else p.threes++;
         if (r.duration) { p.time += r.duration; p.tn++; }
       }
     });
-    const list = Object.values(by).map((p) => Object.assign(p, {avg: p.hit ? p.stars / p.hit : null, avgD: p.hit ? p.destr / p.hit : null, avgT: p.tn ? p.time / p.tn : null}));
-    list.sort((a, b) => (a.avg === null) - (b.avg === null) || (a.avg - b.avg) || (b.held - a.held) || (a.avgD - b.avgD) || ((b.avgT || 0) - (a.avgT || 0)));
+    // сохранила клану: за каждый раунд, где базу атаковали, 3 минус отданные звёзды; раунды без атак не считаются
+    const list = Object.values(by).map((p) => Object.assign(p, {saved: 3 * p.hit - p.stars, avg: p.hit ? p.stars / p.hit : null, avgD: p.hit ? p.destr / p.hit : null, avgT: p.tn ? p.time / p.tn : null}));
+    list.sort((a, b) => (!a.hit) - (!b.hit) || (b.saved - a.saved) || (a.avg - b.avg) || (b.held - a.held) || (a.avgD - b.avgD) || ((b.avgT || 0) - (a.avgT || 0)));
     list.forEach((p, i) => { p.place = i + 1; });
     return list;
   }
@@ -788,7 +801,7 @@ body.print .pdf-cover { position: relative; height: var(--cover-h, 2136px); over
     const rk = T('ranked').slice().sort((a, b) => a.place - b.place);
     const aw = [];
     if (pl[0] && (!best || pl[0].tag !== best.tag)) aw.push(['sword', 'Лучший в ЛВК', pl[0].name, pl[0].verdict + ', рейтинг ЛВК ' + num(pl[0].rating, 2)]);
-    if (ds[0]) aw.push(['shield', 'Лучшая оборона в ЛВК', ds[0].name, 'устояла ' + ds[0].held + ' из ' + ds[0].hit + ', в среднем ' + num(ds[0].avg, 1) + '★ и ' + num(ds[0].avgD, 0) + '%']);
+    if (ds[0]) aw.push(['shield', 'Лучшая оборона в ЛВК', ds[0].name, 'сохранила клану ' + num(ds[0].saved) + '★ из ' + num(3 * ds[0].hit) + ', устояла ' + ds[0].held + ' из ' + ds[0].hit]);
     if (hasKv && kv[0]) aw.push(['swords', 'Лучший в КВ', kv[0].name, 'рейтинг КВ ' + num(kv[0].rating_kv, 2) + ', ' + num(kv[0].new_kv) + ' ★']);
     // «снёс сильнее себя»: трёшки по базам выше своего номера
     const allAtt = T('attacks').concat(T('month_attacks'));
@@ -1022,6 +1035,7 @@ body.print .pdf-cover { position: relative; height: var(--cover-h, 2136px); over
     return table([
       {title: 'Место', render: (r) => r.hit ? medal(r.place) : '', align: 'c'},
       {title: 'Наша база', key: 'name', align: 'l', cls: 'name', sticky: true},
+      {title: 'Сохранила ★', render: (p) => p.hit ? h('span', null, h('b', {text: num(p.saved)}), h('span', {class: 'mut', text: ' из ' + num(3 * p.hit)})) : '', tip: 'за каждый раунд, где базу атаковали: 3 минус отданные звёзды'},
       {title: '№ на карте', key: 'pos', opt: true},
       {title: cellsHead('Отдала ★ по раундам', played), align: 'l', render: (p) => defenseCells(p, played)},
       {title: 'Устояла (меньше 3★)', render: (p) => p.hit ? num(p.held) + ' из ' + num(p.hit) : ''},
@@ -1031,14 +1045,14 @@ body.print .pdf-cover { position: relative; height: var(--cover-h, 2136px); over
       {title: 'Среднее время', render: (p) => mmss(p.avgT), opt: true},
     ], list, {empty: 'Атак по нашим базам пока не было'});
   }
-  function weakBases() {  // красным: базу снесли быстро 2 раза и больше; один раз: под наблюдением
-    const list = defenseSummary().filter((p) => p.fast).sort((a, b) => b.fast - a.fast || a.pos - b.pos);
-    if (!list.length) return null;
-    const hot = list.filter((p) => p.fast >= 2), watch = list.filter((p) => p.fast < 2);
-    return h('div', {class: 'card callout'},
-      hot.length ? [h('b', {text: 'Пора менять базу (снесли быстро):'}), hot.map((p) => chip(p.name + ', №' + p.pos + ', ' + p.fast + ' из ' + p.hit, 'bad'))]
-        : h('b', {text: 'Пока ни одну базу не сносили быстро дважды.'}),
-      watch.length ? h('div', {class: 'watch', text: 'Под наблюдением (снесли быстро 1 раз): ' + watch.map((p) => p.name + ' №' + p.pos).join(', ')}) : null);
+  function weakBases() {  // «Пора менять базу»: анти-рейтинг, три базы, которые чаще всего сносили на 3★
+    const list = defenseSummary().filter((p) => p.threes)
+      .sort((a, b) => (b.threes - a.threes) || (b.fast - a.fast) || (b.avg - a.avg) || (b.avgD - a.avgD) || ((a.avgT || 0) - (b.avgT || 0))).slice(0, 3);
+    if (!list.length) return T('defenses').some((r) => r.hits) ? h('p', {class: 'lead', text: 'Пока ни одну нашу базу не снесли на 3★.'}) : null;
+    return h('div', {class: 'anti'}, h('h3', {text: 'Пора менять базу'}),
+      h('ol', null, list.map((p, i) => h('li', null, h('span', {class: 'n', text: i + 1}),
+        h('span', null, h('bdi', {text: p.name}), h('span', {class: 'line', text: '№' + p.pos + ', снесли на 3★' + (p.fast ? ' (быстро ' + p.fast + ')' : '') + ', в среднем ' + num(p.avg, 1) + '★ и ' + num(p.avgD, 0) + '%'})),
+        h('span', {class: 'num', text: p.threes + ' из ' + p.hit})))));
   }
   function renderDefense(played) {
     const rows = T('defenses');
@@ -1052,8 +1066,8 @@ body.print .pdf-cover { position: relative; height: var(--cover-h, 2136px); over
         h('p', {class: 'lead'}, 'Лучшая атака соперника по каждой нашей базе в этом раунде, сверху базы, которые сдали больше всего. ', h('b', {text: 'Снесли быстро'}), ': 3 звезды за 2:30 или быстрее. ', h('b', {text: 'На грани'}), ': 2 звезды и 90% или больше.'),
         defenseRoundTable(rows.filter((r) => r.round === state.round)));
     } else {
-      wrap.append(secHead('Оборона в ЛВК: чья база держится лучше', sw),
-        h('p', {class: 'lead'}, 'За весь сезон, сверху лучшие: меньше звёзд в среднем, потом больше раз устояла, потом меньше разрушение. ', h('b', {text: 'Снесли быстро'}), ': 3 звезды за 2:30 или быстрее, такую базу пора менять.'),
+      wrap.append(secHead('Оборона в ЛВК', sw),
+        h('p', {class: 'lead'}, 'Рейтинг за сезон: сколько звёзд база сохранила клану. За каждый раунд, где базу атаковали, это 3 минус отданные звёзды. ', h('b', {text: 'Снесли быстро'}), ': 3 звезды за 2:30 или быстрее.'),
         weakBases(), defenseSeasonTable(played),
         played.length ? cellLegend([['solid-good', '1', 'устояла'], ['good', '2', 'устояла на 2★'], ['warn', '2', '2★ на грани или 3★ на таймере'], ['bad', '3', 'снесли'], ['solid-bad', '3', 'снесли быстро'], ['muted', '–', 'не атаковали']]) : null);
       if (PRINT && played.length) {
