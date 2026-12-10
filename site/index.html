@@ -1423,15 +1423,23 @@ body.print .pdf-cover { position: relative; height: var(--cover-h, 2136px); over
           h('span', {text: 'Данные на ' + when(m.fetched_at)}))));
     cv.hidden = false;
   }
+  function fitTable(t) {  // PDF: таблица шире листа: уже отступы, перенос в «По неделям», потом шрифт до 13 px
+    const room = Math.floor(t.parentElement.getBoundingClientRect().width);
+    if (t.scrollWidth <= room) return;
+    t.querySelectorAll('th, td').forEach((c) => { c.style.paddingLeft = c.style.paddingRight = '6px'; });
+    if (t.scrollWidth > room) t.querySelectorAll('td.wrap').forEach((c) => { c.style.whiteSpace = 'normal'; c.style.minWidth = '120px'; });
+    let fs = parseFloat(getComputedStyle(t).fontSize);
+    while (t.scrollWidth > room && fs > 13) { fs -= 0.5; t.style.fontSize = fs + 'px'; }
+  }
   function preparePdf() {
     buildCover();
     const wait = Array.from(document.images).filter((im) => !im.complete).map((im) => new Promise((ok) => { im.onload = im.onerror = ok; }));
     Promise.all([document.fonts && document.fonts.ready, ...wait]).then(() => {
       const ids = ['month', 'cwl', 'kv', 'ranked', 'method'].filter((t) => !$('tab-' + t).classList.contains('skip') && (PDF_MODE !== 'cwl' || t === 'cwl'));
-      let w = 1200;  // лист 1200 px, шире только если не влезает таблица
+      let w = 1200;  // лист 1200 px; широкую таблицу сначала уплотняем, лист шире, только если она и так не влезла
       ids.forEach((id) => {
         document.body.dataset.only = id;
-        $('tab-' + id).querySelectorAll('table.t').forEach((t) => { w = Math.max(w, Math.ceil(t.scrollWidth) + 96); });
+        $('tab-' + id).querySelectorAll('table.t').forEach((t) => { fitTable(t); w = Math.max(w, Math.ceil(t.scrollWidth) + 96); });
       });
       w = Math.ceil(w / 4) * 4;
       document.body.style.width = w + 'px';
