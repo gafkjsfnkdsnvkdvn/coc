@@ -409,7 +409,8 @@ body.print[data-only="cwl"] [data-section="cwl"],
 body.print[data-only="month"] [data-section="month"],
 body.print[data-only="kv"] [data-section="kv"],
 body.print[data-only="ranked"] [data-section="ranked"],
-body.print[data-only="method"] [data-section="method"] { display: block; }
+body.print[data-only="method"] [data-section="method"],
+body.print[data-only="tour"] [data-section="tour"] { display: block; }
 body.print[data-only="cover"] main { padding: 0; }
 body.print .tab.skip { display: none !important; }   /* the build also skips rendering a page for it */
 body.print .print-title { display: block; margin: 0 0 36px; }
@@ -505,12 +506,14 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
       <button class="tab-btn cwl" data-tab="cwl" role="tab">ЛВК</button>
       <button class="tab-btn" data-tab="kv" role="tab">КВ</button>
       <button class="tab-btn" data-tab="ranked" role="tab">Рейтинговые бои</button>
+      <button class="tab-btn" data-tab="tour" role="tab">Турнир</button>
       <button class="tab-btn" data-tab="method" role="tab">Как считается</button>
     </nav>
     <div class="actions">
       <select id="month-pick" aria-label="Месяц"></select>
       <button class="btn" id="btn-refresh">Обновить</button>
       <button class="btn" id="btn-cwl-pdf" hidden>Экспорт ЛВК</button>
+      <button class="btn" id="btn-tour-pdf" hidden>Экспорт турнира</button>
       <button class="btn primary" id="btn-pdf"><span><span class="lg">Экспорт в </span>PDF</span></button>
     </div>
   </div>
@@ -524,6 +527,7 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
   <section class="tab" id="tab-cwl" data-section="cwl"><div class="print-title"><h1>ЛВК</h1><p id="pt-cwl"></p></div><div id="cwl-root"></div></section>
   <section class="tab" id="tab-kv" data-section="kv"><div class="print-title"><h1>КВ</h1><p id="pt-kv"></p></div><div id="kv-root"></div></section>
   <section class="tab" id="tab-ranked" data-section="ranked"><div class="print-title"><h1>Рейтинговые бои</h1><p id="pt-ranked"></p></div><div id="ranked-root"></div></section>
+  <section class="tab" id="tab-tour" data-section="tour"><div class="print-title"><h1>Турнир</h1><p id="pt-tour"></p></div><div id="tour-root"></div></section>
   <section class="tab" id="tab-method" data-section="method"><div class="print-title"><h1>Как считается</h1><p id="pt-method"></p></div>
     <div class="tab-head"><h1>Как считается</h1><p>Оценки, рейтинги и награды</p></div>
     <div class="card method">
@@ -561,12 +565,13 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
 </main>
 <div class="foot"><span id="foot-when"></span><span id="foot-lan" class="no-print"></span></div>
 
+<script>/*__TOURNAMENT_JS__*/</script>
 <script>
 (function () {
   'use strict';
   let B = JSON.parse(document.getElementById('lvk-data').textContent);
   const params = new URLSearchParams(location.search);
-  const PDF_MODE = ['all', 'cwl'].includes(params.get('pdf')) ? params.get('pdf') : null;  // страницу открывает сборщик PDF на GitHub
+  const PDF_MODE = ['all', 'cwl', 'tour'].includes(params.get('pdf')) ? params.get('pdf') : null;  // страницу открывает сборщик PDF на GitHub
   let PRINT = params.get('print') === '1' || !!PDF_MODE;
   const state = {tab: params.get('tab') || 'month', round: 0, atkRound: 0, atkPlayer: '', bonusEdit: false};
   const $ = (id) => document.getElementById(id);
@@ -834,7 +839,28 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
         {title: 'Пропущено', render: (r) => num(r.missed), cls: (r) => r.missed ? 'neg' : 'mut', opt: true},
         {title: 'Трёшки', render: (r) => pct(r.three_rate), opt: true},
       ], mon, {empty: 'Пока никто не атаковал в этом месяце'})));
+    out.push(clanMonth(mo));
     root.replaceChildren(...out);
+  }
+  // клан за месяц: донат и состав (по снимкам состава при каждом сборе данных)
+  function clanMonth(mo) {
+    const c = T('clan_month')[0];
+    const wrap = h('div', {class: 'sec'}, secHead('Клан за месяц'));
+    if (!c) { wrap.append(h('p', {class: 'lead', text: 'За этот месяц данных нет: учёт состава и доната идёт с 14 декабря 2026.'})); return wrap; }
+    const live = mo.month === currentMonth();
+    const since = c.since && c.since.slice(0, 7) === mo.month ? 'Учёт идёт с ' + when(c.since) + ': донат за этот месяц взят из счётчика игры за сезон, а новичков игра без даты вступления не показывает, поэтому они считаются с начала учёта.' : '';
+    wrap.append(h('div', {class: 'kpis'},
+      kpi('Отдали войск', num(c.donated), c.top_donor ? 'больше всех: ' + c.top_donor + ', ' + num(c.top_donor_don) : 'задоначено за месяц'),
+      kpi('Получили войск', num(c.received), 'сколько попросили и получили'),
+      kpi('Вступили новички', num(c.joins), c.joins ? (live ? 'сейчас в клане: ' : 'остались в клане: ') + num(c.stayed) + ' из ' + num(c.joins) : 'пока никто'),
+      kpi('Ушли из клана', num(c.left), 'в клане ' + (live ? 'сейчас: ' : 'на конец месяца: ') + num(c.members_end))));
+    if (since) wrap.append(h('p', {class: 'lead', text: since}));
+    if ((c.joins_list || []).length) wrap.append(table([
+      {title: 'Новичок', key: 'name', align: 'l', cls: 'name'},
+      {title: 'Вступил', render: (r) => when(r.at), align: 'l'},
+      {title: live ? 'Сейчас' : 'На конец месяца', align: 'l', render: (r) => r.in_clan ? chip('в клане', 'good') : chip('ушёл', 'muted')},
+    ], c.joins_list, {bare: true}));
+    return wrap;
   }
 
   // ---------- вкладка «ЛВК»
@@ -915,6 +941,15 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
               h('span', {class: 'num', text: r ? num(r.rating, 2) : ''}));
           })) : null)));
   }
+  // строка про сезон ЛВК: идёт или чем закончился (место и вылет / повышение)
+  const SEASON_STATE = {'Подготовка': 'сезон готовится', 'Идёт': 'сезон идёт', 'Завершена': 'сезон завершён'};
+  function seasonLine(cl) {
+    if (cl.group_state === 'Завершена') {
+      const res = cl.league_result === 'вылет' ? 'вылет, теперь ' + cl.league_after : cl.league_result === 'повышение' ? 'повышение, теперь ' + cl.league_after : cl.league_result === 'остались' ? 'остались в лиге' : '';
+      return ', сезон завершён' + (cl.place ? ', ' + num(cl.place) + ' место из ' + num(cl.group_size) : '') + (res ? ', ' + res : '');
+    }
+    return ', раундов начато ' + num(cl.rounds_started) + ' из ' + num(cl.rounds_total) + ', ' + (SEASON_STATE[cl.group_state] || ('сезон ' + (cl.group_state || '').toLowerCase()));
+  }
   function renderCwl() {
     const root = $('cwl-root');
     const cl = CL();
@@ -924,7 +959,7 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     const played = rounds.filter((r) => r.state !== 'Подготовка');
     const out = [];
     out.push(h('div', {class: 'tab-head'}, h('h1', {text: 'ЛВК, ' + (cl.season_name || '').toLowerCase()}),
-      h('p', null, h('b', {text: cl.war_league}), ', раундов начато ' + num(cl.rounds_started) + ' из ' + num(cl.rounds_total) + ', сезон ' + (cl.group_state || '').toLowerCase())));
+      h('p', null, h('b', {text: cl.war_league}), seasonLine(cl))));
     out.push(h('div', {class: 'kpis'},
       kpi('Место в группе', cl.place ? num(cl.place) + ' из ' + num(cl.group_size) : 'пока нет', 'звёзд лиги: ' + num(cl.league_stars)),
       kpi('Победы : поражения', num(cl.wins) + ' : ' + num(cl.losses), 'ничьих: ' + num(cl.draws)),
@@ -1178,19 +1213,15 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     const maxP = Math.max(1, ...rk.map((r) => r.priority || 0));
     const multiWeek = rk.some((r) => (r.weeks || 0) > 1);
     const out = [];
-    out.push(h('div', {class: 'tab-head'}, h('h1', {text: 'Рейтинговые бои, ' + (mo.month_name || '').toLowerCase()}), h('p', null, 'Кто тренируется перед ЛВК')));
-    out.push(h('p', {class: 'lead'}, 'Кто тренируется: сколько атак игрок сделал в своей лиге за месяц и сколько из лимита. ', h('b', {text: 'Приоритет на ЛВК'}),
+    out.push(h('div', {class: 'tab-head'}, h('h1', {text: 'Рейтинговые бои, ' + (mo.month_name || '').toLowerCase()})));
+    out.push(h('p', {class: 'lead'}, 'Сколько атак игрок сделал в своей лиге за месяц и сколько из лимита. ', h('b', {text: 'Приоритет на ЛВК'}),
       ' = атаки × коэффициент лиги: Легенда I ×' + coefTxt(c['Legend League I']) + ', Легенда II ×' + coefTxt(c['Legend League II']) + ', Легенда III ×' + coefTxt(c['Legend League III']) + ', остальные ×' + coefTxt(mo.ranked_other) +
       '. В легендах оборона сильнее и герои слабее, поэтому там атаки весят больше. ', h('b', {text: 'Кандидаты в состав ЛВК'}), ': первые ' + size + ' по приоритету среди тех, кто играл. В рейтинг месяца не входит.'));
     out.push(h('div', {class: 'kpis'},
       kpi('Сейчас в легендах', num(rk.filter((r) => r.legend_now).length), 'из ' + num(rk.length) + ' игроков'),
       kpi('Играли в этом месяце', num(rk.filter((r) => r.attacks).length), 'не играли: ' + num(rk.filter((r) => !r.attacks).length)),
-      kpi('Атак за месяц', num(rk.reduce((a, r) => a + r.attacks, 0)), 'из ' + num(rk.reduce((a, r) => a + r.max, 0)) + ' возможных'),
-      kpi('Кандидатов в состав', num(rk.filter((r) => r.candidate).length), 'из ' + size + ' мест в ЛВК')));
-    const rows = [];
-    let lastCand = -1;
-    rk.forEach((r, i) => { if (r.candidate) lastCand = i; });
-    rk.forEach((r, i) => { rows.push(r); if (i === lastCand && i < rk.length - 1) rows.push({__group: 'Ниже: не попадают в состав по приоритету'}); });
+      kpi('Атак за месяц', num(rk.reduce((a, r) => a + r.attacks, 0)), 'из ' + num(rk.reduce((a, r) => a + r.max, 0)) + ' возможных')));
+    const rows = rk;
     out.push(table([
       {title: 'Место', render: (r) => medal(r.place), align: 'c'},
       {title: 'Игрок', key: 'name', align: 'l', cls: 'name', sticky: true},
@@ -1199,7 +1230,6 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
       {title: 'Атаки из лимита', render: (r) => bar(r.attacks, r.max || 1, num(r.attacks) + ' из ' + num(r.max), 'l'), w: '150px', opt: true},
       {title: 'Приоритет', render: (r) => bar(r.priority, maxP, num(r.priority, 1), 'g'), w: '120px'},
       {title: 'Активность', align: 'l', render: (r) => chip(r.activity, ACT[r.activity]), opt: true},
-      {title: 'Оценка ЛВК', align: 'l', render: (r) => { const p = verdictOf(r.tag); return p && p.attacks ? verdictChip(p.verdict, p.notes) : h('span', {class: 'mut', text: '–'}); }, opt: true},
       {title: 'Недель в легендах', render: (r) => num(r.legend_weeks), cls: (r) => r.legend_weeks ? '' : 'mut', opt: true},
       {title: '★ за атаку', render: (r) => num(r.ranked_avg_stars, 2), opt: true},
       {title: 'Трёшки', render: (r) => r.ranked_three_rate === null || r.ranked_three_rate === undefined ? '' : pct(r.ranked_three_rate), opt: true},
@@ -1212,14 +1242,16 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
   function paintHeader() {
     const m = B.meta || {}, cl = CL(), mo = MO();
     const name = m.clan_name || (cl && cl.name) || 'Scarlet Agony';
+    const league = m.league_now || (cl && cl.war_league) || '';  // лига клана сейчас, а не лига прошедшего сезона
     $('clan-name').textContent = name;
-    $('sub').textContent = (cl ? cl.war_league + ', ' : '') + 'данные на ' + when(m.fetched_at);
-    $('print-head').textContent = name + ', ' + (mo.month_name || '') + (cl ? ', ' + cl.war_league : '') + ', данные на ' + when(m.fetched_at);
+    $('sub').textContent = (league ? league + ', ' : '') + 'данные на ' + when(m.fetched_at);
+    $('print-head').textContent = name + ', ' + (mo.month_name || '') + (league ? ', ' + league : '') + ', данные на ' + when(m.fetched_at);
     const dt = 'Данные на ' + when(m.fetched_at) + '.';
     $('pt-month').replaceChildren(h('b', {text: mo.month_name || ''}), ', ЛВК и КВ вместе. ' + dt);
-    $('pt-cwl').replaceChildren(h('b', {text: cl ? cl.season_name + ', ' + cl.war_league : ''}), cl ? ', раундов начато ' + num(cl.rounds_started) + ' из ' + num(cl.rounds_total) + ', сезон ' + (cl.group_state || '').toLowerCase() + '. ' + dt : '');
+    $('pt-cwl').replaceChildren(h('b', {text: cl ? cl.season_name + ', ' + cl.war_league : ''}), cl ? seasonLine(cl) + '. ' + dt : '');
     $('pt-kv').replaceChildren(h('b', {text: mo.month_name || ''}), ', клановые войны. ' + dt);
     $('pt-ranked').replaceChildren(h('b', {text: mo.month_name || ''}), ', рейтинговые бои. ' + dt);
+    $('pt-tour').replaceChildren(h('b', {text: mo.month_name || ''}), ', турнир клана. ' + dt);
     $('pt-method').textContent = 'Как считаются оценки, рейтинги и награды.';
     $('foot-when').textContent = 'Данные на ' + when(m.fetched_at) + ', ' + (mo.month_name || '').toLowerCase() + ' (' + (mo.window || '') + ')';
     if (m.static) $('foot-lan').replaceChildren(...[h('span', {text: 'Обновляется само примерно каждые 30 минут'}),
@@ -1240,11 +1272,36 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     document.querySelectorAll('.tab-btn').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name ? 'true' : 'false'));
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.id === 'tab-' + name));
     $('btn-cwl-pdf').hidden = name !== 'cwl';
+    syncTourPdf();
+    if (name === 'tour' && tour()) tour().onShow();
     if (!PRINT) history.replaceState(null, '', STATIC() ? '?tab=' + name : '?month=' + ((B.meta || {}).month || '') + '&tab=' + name);
   }
   function renderAll() {
     paintHeader();
-    [renderMonth, renderCwl, renderKv, renderRanked].forEach((f) => { try { f(); } catch (e) { console.error(e); } });
+    [renderMonth, renderCwl, renderKv, renderRanked, renderTour].forEach((f) => { try { f(); } catch (e) { console.error(e); } });
+  }
+  // ---------- вкладка «Турнир» (код в tournament.js, при сборке сайта встраивается в страницу)
+  const MONTH_NAMES = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+  const monthName = (m) => m ? MONTH_NAMES[Number(String(m).slice(5, 7)) - 1] + ' ' + String(m).slice(0, 4) : '';
+  let TOUR = null;
+  function tour() {
+    if (!TOUR && window.LVKTournament) {
+      TOUR = window.LVKTournament({h, num, chip, medal, secHead, when, plural, T, b64e, b64d, setMsg, currentMonth, monthName,
+        getRaw: () => RAW, meta: () => B.meta || {}, pdfMode: () => PDF_MODE, print: () => PRINT, isActive: () => state.tab === 'tour',
+        afterRender: () => syncTourPdf()});
+    }
+    return TOUR;
+  }
+  function syncTourPdf() {  // на вкладке турнира вместо общего PDF своя кнопка «Экспорт турнира» (обе не влезают в шапку)
+    const on = state.tab === 'tour' && !!TOUR && TOUR.hasFor((B.meta || {}).month);
+    $('btn-tour-pdf').hidden = !on;
+    $('btn-pdf').hidden = on;
+  }
+  function renderTour() {
+    const t = tour(), root = $('tour-root');
+    if (!t) { root.replaceChildren(h('div', {class: 'card empty', text: 'Турнир на этой странице не подключён.'})); return; }
+    t.render(root);
+    $('tab-tour').classList.toggle('skip', !t.hasFor((B.meta || {}).month));
   }
   function setMsg(text, kind) { const el = $('msg'); el.textContent = text || ''; el.className = 'msg ' + (kind || ''); }
   function setBundle(b, keep) { B = {tables: b.tables, meta: b.meta}; if (!keep) { state.round = 0; state.atkRound = 0; state.atkPlayer = ''; } renderAll(); showTab(state.tab); }
@@ -1266,7 +1323,7 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
   // ---------- готовый PDF: его собирает GitHub (Chromium без окна), страница скачивает и расшифровывает его
   function pdfName(kind) {
     const cl = CL(), mo = MO(), m = (B.meta || {}).month || '';
-    return 'Scarlet Agony ' + (kind === 'cwl' ? 'ЛВК ' + ((cl && cl.season_name) || mo.month_name || m) : (mo.month_name || m)) + '.pdf';
+    return 'Scarlet Agony ' + (kind === 'cwl' ? 'ЛВК ' + ((cl && cl.season_name) || mo.month_name || m) : kind === 'tour' ? 'Турнир ' + (mo.month_name || m) : (mo.month_name || m)) + '.pdf';
   }
   const PDF_READY = {}, PDF_LOADING = {};
   const TOUCH = () => !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
@@ -1306,17 +1363,22 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
   }
   async function downloadPdf(kind) {
     const ready = PDF_READY[kind];
-    if (ready) { if (canShare(ready)) sharePdf(ready); else savePdf(ready); return; }
-    const btn = $(kind === 'cwl' ? 'btn-cwl-pdf' : 'btn-pdf');
+    if (ready) { if (canShare(ready)) sharePdf(ready); else savePdf(ready); tourStaleNote(kind); return; }
+    const btn = $(kind === 'cwl' ? 'btn-cwl-pdf' : kind === 'tour' ? 'btn-tour-pdf' : 'btn-pdf');
     btn.disabled = true;
     setMsg('Готовлю PDF…', 'busy');
-    try { const f = await loadPdf(kind); if (canShare(f)) offerPdf(f); else savePdf(f); }
+    try { const f = await loadPdf(kind); if (canShare(f)) offerPdf(f); else savePdf(f); tourStaleNote(kind); }
     catch (e) { setMsg('PDF не скачался: ' + e.message, 'err'); }
     btn.disabled = false;
+  }
+  function tourStaleNote(kind) {  // PDF турнира собирается при обновлении сайта: предупредить, если результаты с тех пор менялись
+    const st = kind === 'tour' && tour() ? tour().stale() : null;
+    if (st) $('msg').append(h('span', {text: ' В этом PDF турнир на ' + when(st) + ', свежие результаты попадут в PDF после ближайшего обновления сайта (обычно до 20 минут).'}));
   }
   async function exportPdf(kind) {
     if (STATIC()) { downloadPdf(kind); return; }
     if (kind === 'cwl') { setMsg('Открываю печать только ЛВК: выбери «Сохранить как PDF».', 'busy'); printInBrowser('cwl'); return; }
+    if (kind === 'tour') { setMsg('Открываю печать турнира: выбери «Сохранить как PDF».', 'busy'); printInBrowser('tour'); return; }
     const btn = $('btn-pdf');
     btn.disabled = true;
     setMsg('Делаю PDF со всеми вкладками…', 'busy');
@@ -1360,11 +1422,12 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     PRINT = true;
     document.body.classList.add('print');
     const title0 = document.title;
-    if (only) { document.body.classList.add('only-' + only); const cl = CL(); document.title = 'ЛВК ' + (cl ? cl.season_name : '') + ' Scarlet Agony'; }
+    if (only) { document.body.classList.add('only-' + only); document.body.dataset.only = only; const cl = CL(); document.title = (only === 'tour' ? 'Турнир ' + (MO().month_name || '') : 'ЛВК ' + (cl ? cl.season_name : '')) + ' Scarlet Agony'; }
     renderAll();
     const done = () => {
       PRINT = false;
-      document.body.classList.remove('print', 'only-cwl');
+      document.body.classList.remove('print', 'only-cwl', 'only-tour');
+      delete document.body.dataset.only;
       document.title = title0;
       document.body.style.width = '';
       const st = $('page-size');
@@ -1424,16 +1487,17 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
   // ---------- сборка PDF (страницу открывает Chromium на GitHub): обложка и каждая вкладка отдельным длинным листом
   function buildCover() {
     const cv = $('pdf-cover'), mo = MO(), cl = CL(), m = B.meta || {};
-    const cwl = PDF_MODE === 'cwl';
+    const cwl = PDF_MODE === 'cwl', tr = PDF_MODE === 'tour', ti = tr && tour() ? tour().coverInfo(m.month) : null;
     const words = (m.clan_name || 'Scarlet Agony').split(' ');
-    const toc = cwl ? 'Раунды, игроки, оборона, атаки' : ['Месяц', CL() ? 'ЛВК' : null, T('wars').some((w) => w.type === 'КВ') ? 'КВ' : null, 'рейтинговые бои'].filter(Boolean).join(', ');
+    const toc = tr ? (ti ? [ti.format ? 'Формат: ' + ti.format : null, ti.champion ? 'чемпион ' + ti.champion : ti.stage, 'участников ' + ti.players].filter(Boolean).join(', ') : '')
+      : cwl ? 'Раунды, игроки, оборона, атаки' : ['Месяц', CL() ? 'ЛВК' : null, T('wars').some((w) => w.type === 'КВ') ? 'КВ' : null, 'рейтинговые бои'].filter(Boolean).join(', ');
     cv.replaceChildren(
       h('img', {src: 'img/cover.jpg', width: 1200, height: 2133, alt: ''}),
       h('div', {class: 'pdf-cover-top'}, h('div', {class: 'pdf-cover-brand'}, words.map((w, i) => i ? [h('br'), w] : w))),
       h('div', {class: 'pdf-cover-bottom'},
-        h('div', {class: 'pdf-cover-kind', text: cwl ? 'Лига войн кланов' : 'Статистика клана'}),
+        h('div', {class: 'pdf-cover-kind', text: cwl ? 'Лига войн кланов' : tr ? 'Турнир клана' : 'Статистика клана'}),
         h('div', {class: 'pdf-cover-month', text: cwl && cl ? cl.season_name : (mo.month_name || m.month || '')}),
-        h('div', {class: 'pdf-cover-meta'}, h('span', null, h('b', {text: cl ? cl.war_league : ''}), cl ? h('br') : null, toc),
+        h('div', {class: 'pdf-cover-meta'}, h('span', null, h('b', {text: tr ? '' : cl ? cl.war_league : ''}), cl && !tr ? h('br') : null, toc),
           h('span', {text: 'Данные на ' + when(m.fetched_at)}))));
     cv.hidden = false;
   }
@@ -1449,7 +1513,8 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     buildCover();
     const wait = Array.from(document.images).filter((im) => !im.complete).map((im) => new Promise((ok) => { im.onload = im.onerror = ok; }));
     Promise.all([document.fonts && document.fonts.ready, ...wait]).then(() => {
-      const ids = ['month', 'cwl', 'kv', 'ranked', 'method'].filter((t) => !$('tab-' + t).classList.contains('skip') && (PDF_MODE !== 'cwl' || t === 'cwl'));
+      const ids = ['month', 'cwl', 'kv', 'ranked', 'tour', 'method'].filter((t) => !$('tab-' + t).classList.contains('skip') &&
+        (PDF_MODE === 'cwl' ? t === 'cwl' : PDF_MODE === 'tour' ? t === 'tour' : t !== 'tour'));
       let w = 1200;  // лист 1200 px; широкую таблицу сначала уплотняем, лист шире, только если она и так не влезла
       ids.forEach((id) => {
         document.body.dataset.only = id;
@@ -1482,14 +1547,15 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     if (PRINT) document.body.classList.add('print');
     if (PDF_MODE) document.body.classList.add('pdf', PDF_MODE === 'cwl' ? 'only-cwl' : 'pdf-all');
     renderAll();
-    showTab(['month', 'cwl', 'kv', 'ranked', 'method'].includes(state.tab) ? state.tab : 'month');
+    showTab(['month', 'cwl', 'kv', 'ranked', 'tour', 'method'].includes(state.tab) ? state.tab : 'month');
     document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
     $('btn-refresh').addEventListener('click', refresh);
     $('btn-pdf').addEventListener('click', () => exportPdf('all'));
     $('btn-cwl-pdf').addEventListener('click', () => exportPdf('cwl'));
+    $('btn-tour-pdf').addEventListener('click', () => exportPdf('tour'));
     $('month-pick').addEventListener('change', pickMonth);
     if (STATIC()) $('btn-refresh').title = 'Данные собираются сами каждые 30 минут, кнопка подгружает последнюю версию';
-    if (STATIC() && !PDF_MODE && TOUCH()) setTimeout(() => { loadPdf('all').catch(() => {}); if (CL()) loadPdf('cwl').catch(() => {}); }, 1500);
+    if (STATIC() && !PDF_MODE && TOUCH()) setTimeout(() => { loadPdf('all').catch(() => {}); if (CL()) loadPdf('cwl').catch(() => {}); if (tour() && tour().hasFor((B.meta || {}).month)) loadPdf('tour').catch(() => {}); }, 1500);
     if (PDF_MODE) preparePdf();
     else if (PRINT) (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => setTimeout(fitPage, 60));
   }
