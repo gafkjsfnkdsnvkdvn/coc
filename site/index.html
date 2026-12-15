@@ -161,6 +161,18 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 
 .t tr.us td:first-child { box-shadow: inset 3px 0 0 var(--scarlet-mark); }
 .t tr.grp td { color: var(--ash); font-size: 13px; text-align: left; padding: 8px 10px; background: none; }
 .t td.wrap { white-space: normal; min-width: 13.5em; }
+/* подсветка средних в «Рейтинговых боях»: насыщенная заливка всей клетки (контраст текста от 4.5:1) */
+:root { --hl-good: #2e9e5b; --hl-good-ink: #07140c; --hl-mid: #e8b923; --hl-mid-ink: #1a1405; --hl-bad: #cc2f35; --hl-bad-ink: #ffffff; }
+.t td.hl { font-weight: 800; font-variant-numeric: tabular-nums; }
+.t td.hl-good, .t tbody tr:hover td.hl-good, .rk-key i.hl-good { background: var(--hl-good); color: var(--hl-good-ink); }
+.t td.hl-mid, .t tbody tr:hover td.hl-mid, .rk-key i.hl-mid { background: var(--hl-mid); color: var(--hl-mid-ink); }
+.t td.hl-bad, .t tbody tr:hover td.hl-bad, .rk-key i.hl-bad { background: var(--hl-bad); color: var(--hl-bad-ink); }
+.rk-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 14px; color: var(--ash); font-size: 13.5px; }
+.rk-legend .rk-k { color: var(--bone); margin-left: 4px; }
+.rk-legend .rk-k:first-child { margin-left: 0; }
+.rk-key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.rk-key i { width: 14px; height: 14px; border-radius: 2px; display: inline-block; }
+.rk-legend .rk-note { flex-basis: 100%; color: var(--faint); font-size: 13px; }
 .t td.opp { color: var(--faint); font-weight: 400; max-width: 11em; overflow: hidden; text-overflow: ellipsis; }
 .pos { color: var(--bone); } .neg { color: var(--scarlet-ink); } .wrn { color: var(--warn-ink); } .mut { color: var(--faint); }
 
@@ -1205,6 +1217,29 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
   }
 
   // ---------- вкладка «Рейтинговые бои»
+  // подсветка средних в рейтинговых боях: звёзды до 2,0 красным, от 2,1 до 2,5 жёлтым, от 2,6 зелёным;
+  // % от 94 зелёным, от 85 до 93,9 жёлтым, ниже 85 красным. Цвет только у тех, кто сделал за месяц хотя бы RANK_MIN атак
+  const RANK_MIN = 20;
+  const r1v = (v) => v === null || v === undefined || v === '' ? null : Math.round(Number(v) * 10) / 10;
+  const rankN = (r) => Math.max(r.attacks || 0, r.ranked_seen || 0);
+  function rankBand(kind, v) {
+    if (v === null || v === undefined) return '';
+    v = r1v(v);
+    if (kind === 'stars') return v >= 2.6 ? 'good' : v >= 2.1 ? 'mid' : 'bad';
+    return v >= 94 ? 'good' : v >= 85 ? 'mid' : 'bad';
+  }
+  function rankHl(r, kind) {
+    const v = kind === 'stars' ? r.ranked_avg_stars : r.ranked_avg_pct;
+    if (rankN(r) < RANK_MIN || v === null || v === undefined) return '';
+    return 'hl hl-' + rankBand(kind, v);
+  }
+  function rankLegend() {
+    const sw = (cls, text) => h('span', {class: 'rk-key'}, h('i', {class: 'hl-' + cls}), text);
+    return h('div', {class: 'rk-legend'},
+      h('span', {class: 'rk-k'}, h('b', {text: '★ за атаку:'})), sw('bad', 'до 2,0'), sw('mid', 'от 2,1 до 2,5'), sw('good', 'от 2,6 до 3,0'),
+      h('span', {class: 'rk-k'}, h('b', {text: 'Средний %:'})), sw('bad', 'ниже 85'), sw('mid', 'от 85 до 93'), sw('good', 'от 94 до 100'),
+      h('span', {class: 'rk-note', text: 'Цветом выделены те, кто сделал за месяц хотя бы ' + RANK_MIN + ' атак, у остальных просто цифры.'}));
+  }
   function renderRanked() {
     const root = $('ranked-root');
     const rk = T('ranked').slice().sort((a, b) => a.place - b.place);
@@ -1222,16 +1257,18 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
       kpi('Играли в этом месяце', num(rk.filter((r) => r.attacks).length), 'не играли: ' + num(rk.filter((r) => !r.attacks).length)),
       kpi('Атак за месяц', num(rk.reduce((a, r) => a + r.attacks, 0)), 'из ' + num(rk.reduce((a, r) => a + r.max, 0)) + ' возможных')));
     const rows = rk;
+    out.push(rankLegend());
     out.push(table([
       {title: 'Место', render: (r) => medal(r.place), align: 'c'},
       {title: 'Игрок', key: 'name', align: 'l', cls: 'name', sticky: true},
       {title: 'В состав', align: 'c', render: (r) => r.candidate ? chip('✓', 'good') : '', opt: true},
       {title: 'Лига сейчас', align: 'l', render: (r) => chip(r.league_now, r.legend_now ? 'leg' : 'neutral')},
+      {title: '★ за атаку', render: (r) => num(r1v(r.ranked_avg_stars), 1), cls: (r) => rankHl(r, 'stars'), tip: 'Средние звёзды за атаку в рейтинговых боях за месяц'},
+      {title: 'Средний %', render: (r) => r.ranked_avg_pct === null || r.ranked_avg_pct === undefined ? '' : num(r1v(r.ranked_avg_pct), 1) + '%', cls: (r) => rankHl(r, 'pct'), tip: 'Средний процент разрушения за атаку в рейтинговых боях за месяц'},
       {title: 'Атаки из лимита', render: (r) => bar(r.attacks, r.max || 1, num(r.attacks) + ' из ' + num(r.max), 'l'), w: '150px', opt: true},
       {title: 'Приоритет', render: (r) => bar(r.priority, maxP, num(r.priority, 1), 'g'), w: '120px'},
       {title: 'Активность', align: 'l', render: (r) => chip(r.activity, ACT[r.activity]), opt: true},
       {title: 'Недель в легендах', render: (r) => num(r.legend_weeks), cls: (r) => r.legend_weeks ? '' : 'mut', opt: true},
-      {title: '★ за атаку', render: (r) => num(r.ranked_avg_stars, 2), opt: true},
       {title: 'Трёшки', render: (r) => r.ranked_three_rate === null || r.ranked_three_rate === undefined ? '' : pct(r.ranked_three_rate), opt: true},
       {title: 'По неделям', key: 'weeks_text', align: 'l', cls: 'wrap mut', hide: !multiWeek, opt: true},
     ], rows, {empty: 'Данных о рейтинговых боях пока нет'}));
