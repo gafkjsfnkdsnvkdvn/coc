@@ -120,7 +120,7 @@ jobs:
         env:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
         run: |
-          SITE_PASSWORD= python3 lvk.py static "$RUNNER_TEMP/plain"
+          TOUR_PASSWORD="$SITE_PASSWORD" SITE_PASSWORD= python3 lvk.py static "$RUNNER_TEMP/plain"   # турнир расшифровывается паролем сайта, страницы для PDF без пароля
           python3 lvk.py pdfs _site "$RUNNER_TEMP/plain"
           rm -rf "$RUNNER_TEMP/plain"
 
