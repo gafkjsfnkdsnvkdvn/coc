@@ -1,0 +1,2062 @@
+/* Турнир клана: жеребьёвка колесом фортуны, группы, переигровки, плей-офф, результаты боёв 1 на 1.
+   Результаты вносит организатор, сайт сам считает места, кто проходит дальше и кто чемпион.
+   Случай честный: выбор делает crypto.getRandomValues, колесо только показывает его.
+   Данные лежат в репозитории сайта (tournament/data.json) и зашифрованы тем же ключом, что и сайт.
+   Записывать может только организатор: на его устройстве сохранён ключ доступа GitHub.
+   Подключается из index.html: window.LVKTournament(api) возвращает {render, onShow, hasFor, coverInfo}. */
+window.LVKTournament = function (api) {
+  'use strict';
+  const {h, num, chip, medal, secHead, when, plural, T, b64e, b64d} = api;
+  const FILE = 'tournament/data.json';
+  const TOKEN_KEY = 'lvk-gh-token', SOUND_KEY = 'lvk-wheel-sound', SHOW_KEY = 'lvk-tour-show';
+  const LETTERS = 'ABCDEFGHIJKLMNOP';
+
+  // ---------- форматы турниров (тексты организатора)
+  const FORMATS = [
+    {id: 'pure', name: 'Pure Skill Challenge', text: 'Классический формат: мастерство без искусственных ограничений на состав армии и снаряжение. Главное: идеальное исполнение атаки.'},
+    {id: 'pro', name: 'Pure Skill Challenge PRO', mod: 'Л1', text: 'Мастерство в усложнителе Л1 без ограничений на состав армии и снаряжение.'},
+    {id: 'ground', name: 'Ground Dominance', mod: 'Л1', text: 'Только наземные атаки: стратегия и исполнение без воздушных юнитов.'},
+    {id: 'air', name: 'Air Superiority', mod: 'Л1', text: 'Только воздушные атаки.'},
+    {id: 'equip', name: 'Limited Equipment', mod: 'Л1', extra: 'equip', text: 'Часть снаряжения героев заблокирована на весь турнир. Что блокировать, решает колесо, сколько, выбирает организатор.'},
+    {id: 'mono', name: 'Mono-Troop Challenge', mod: 'Л1', extra: 'troop', text: 'Атака одним типом юнитов, плюс несколько юнитов для зачистки или поддержки. Юнита выбирает организатор, это метовые юниты.'},
+    {id: 'team', name: 'Team Work', mod: 'Л1', extra: 'teams', text: 'Команды 2 на 2, их собирает колесо. Турнир без ограничений.'},
+    {id: 'esport', name: 'E-Sport Competition', text: 'Только модификатор Esport, без ограничений.'},
+    {id: 'fox', name: 'Sly Fox', mod: 'Л1', extra: 'bans', text: 'Перед каждым боем игроки выбирают 3 снаряжения, которые сопернику нельзя использовать в атаке на них.'},
+    {id: 'afox', name: 'Absolute Sly Fox', mod: 'Л1', extra: 'bans', text: 'Игроки запрещают друг другу до 2 юнитов, до 3 зелий и 3 снаряжения.'},
+    {id: 'any', name: 'Any Choice', extra: 'any', text: 'Игроки сами выбирают любой из турниров.'},
+  ];
+  // списки для колёс; организатор может поменять их в «Управлении турниром», если в игре что-то добавят
+  const DEF = {
+    equip: {
+      'Barbarian King': ['Barbarian Puppet', 'Rage Vial', 'Earthquake Boots', 'Vampstache', 'Giant Gauntlet', 'Spiky Ball', 'Snake Bracelet', 'Stick Horse'],
+      'Archer Queen': ['Archer Puppet', 'Invisibility Vial', 'Giant Arrow', 'Healer Puppet', 'Frozen Arrow', 'Magic Mirror', 'Action Figure', 'Monolith Arrow'],
+      'Minion Prince': ['Henchmen Puppet', 'Dark Orb', 'Metal Pants', 'Noble Iron', 'Dark Crown', 'Meteor Staff', 'Portal Pendant'],
+      'Grand Warden': ['Eternal Tome', 'Life Gem', 'Rage Gem', 'Healing Tome', 'Fireball', 'Lavaloon Puppet', 'Heroic Torch'],
+      'Royal Champion': ['Royal Gem', 'Seeking Shield', 'Hog Rider Puppet', 'Haste Vial', 'Rocket Spear', 'Electro Boots', 'Frost Flake'],
+      'Dragon Duke': ['Fire Heart', 'Flame Blower', 'Stun Blaster', 'Electro Fangs', 'Rocket Backpack', 'Revenge Deck'],
+    },
+    meta: ['Root Rider', 'Electro Titan', 'Yeti', 'Dragon', 'Electro Dragon', 'Dragon Rider', 'Baby Dragon', 'Balloon', 'Miner', 'Hog Rider',
+      'Bowler', 'Valkyrie', 'Lava Hound', 'Druid', 'Thrower', 'Meteor Golem'],
+    troops: ['Barbarian', 'Archer', 'Giant', 'Goblin', 'Wall Breaker', 'Balloon', 'Wizard', 'Healer', 'Dragon', 'P.E.K.K.A', 'Baby Dragon', 'Miner',
+      'Electro Dragon', 'Yeti', 'Dragon Rider', 'Electro Titan', 'Root Rider', 'Thrower', 'Meteor Golem', 'Minion', 'Hog Rider', 'Valkyrie', 'Golem',
+      'Witch', 'Lava Hound', 'Bowler', 'Ice Golem', 'Headhunter', 'Apprentice Warden', 'Druid', 'Furnace', 'Ruin Witch', 'Super Barbarian',
+      'Super Archer', 'Super Giant', 'Sneaky Goblin', 'Super Wall Breaker', 'Rocket Balloon', 'Super Wizard', 'Super Dragon', 'Inferno Dragon',
+      'Super Miner', 'Super Yeti', 'Super Minion', 'Super Hog Rider', 'Super Valkyrie', 'Super Witch', 'Ice Hound', 'Super Bowler'],
+    spells: ['Lightning', 'Healing', 'Rage', 'Jump', 'Freeze', 'Clone', 'Invisibility', 'Recall', 'Revive', 'Totem', 'Poison', 'Earthquake', 'Haste',
+      'Skeleton', 'Bat', 'Overgrowth', 'Ice Block', 'Angry'],
+  };
+
+  // ---------- мелочи
+  const nowIso = () => new Date().toISOString();
+  function rnd(n) {  // честный случай 0..n-1
+    const a = new Uint32Array(1), lim = Math.floor(0x100000000 / n) * n;
+    do { crypto.getRandomValues(a); } while (a[0] >= lim);
+    return a[0] % n;
+  }
+  const shuffle = (arr) => { const x = arr.slice(); for (let i = x.length - 1; i > 0; i--) { const j = rnd(i + 1); [x[i], x[j]] = [x[j], x[i]]; } return x; };
+  const pow2 = (n) => { let p = 1; while (p < n) p *= 2; return p; };
+  const fmt = (id) => FORMATS.find((f) => f.id === id) || null;
+  const store = (kind) => { try { return window[kind]; } catch (e) { return null; } };
+  const lsGet = (k, kind) => { const s = store(kind || 'localStorage'); try { return s ? s.getItem(k) : null; } catch (e) { return null; } };
+  const lsSet = (k, v, kind) => { const s = store(kind || 'localStorage'); try { if (s) { if (v === null) s.removeItem(k); else s.setItem(k, v); } } catch (e) {} };
+  const token = () => lsGet(TOKEN_KEY) || '';
+  const showMode = () => lsGet(SHOW_KEY, 'sessionStorage') === '1';
+  const live = () => !api.pdfMode() && !api.print();
+  const org = () => !!token() && live() && !showMode();
+  function btn(text, onclick, cls, attrs) { return h('button', Object.assign({class: 'btn ' + (cls || ''), type: 'button', onclick}, attrs || {}), text); }
+  const toast = (text, kind) => api.setMsg(text, kind);
+  const dl = (iso) => iso ? new Date(iso).toLocaleString('ru-RU', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'}) : '';
+
+  // ---------- данные
+  let DATA = null, SHA = null, LAST = 0, FETCHING = null, ERR = '', NOTE = '', ROOT = null, BUSY = false;
+  const ui = {editPlayers: false, sel: null, extra: []};
+  const emptyData = () => ({v: 1, tournaments: [], settings: {}});
+  function normalize(d) {
+    d = d && typeof d === 'object' && !Array.isArray(d) ? d : emptyData();
+    d.tournaments = Array.isArray(d.tournaments) ? d.tournaments : [];
+    d.settings = d.settings && typeof d.settings === 'object' ? d.settings : {};
+    d.tournaments.forEach((t) => {
+      ['players', 'entrants', 'groups', 'matches', 'dq', 'log', 'exclude'].forEach((k) => { if (!Array.isArray(t[k])) t[k] = []; });
+      t.extras = t.extras || {};
+      t.deadlines = t.deadlines || {};
+    });
+    return d;
+  }
+  const findT = (d, id) => d.tournaments.find((t) => t.id === id) || null;
+  function logTo(t, text) { t.log.push({t: nowIso(), x: text}); if (t.log.length > 400) t.log.splice(0, t.log.length - 400); }
+  function lists() {
+    const s = (DATA && DATA.settings) || {};
+    return {equip: s.equip || DEF.equip, meta: s.meta || DEF.meta, troops: s.troops || DEF.troops, spells: s.spells || DEF.spells};
+  }
+  const equipFlat = () => Object.entries(lists().equip).flatMap(([hero, items]) => items.map((n) => ({name: n, hero})));
+  const heroOf = (name) => (equipFlat().find((x) => x.name === name) || {}).hero || '';
+  function embedded() { const x = T('tournament')[0]; return x && Array.isArray(x.tournaments) ? normalize(JSON.parse(JSON.stringify(x))) : null; }
+  const selMonth = () => (api.meta().month || api.currentMonth());
+  function tourOf(month) { const list = ((DATA && DATA.tournaments) || []).filter((t) => t.month === month); return list[list.length - 1] || null; }
+
+  // ---------- участники и форматы турнира
+  const effFormat = (t) => t.format === 'any' ? (t.formatPick || null) : t.format;
+  const isTeam = (t) => effFormat(t) === 'team';
+  const pname = (t, pid) => (t.players.find((p) => p.id === pid) || {}).name || '?';
+  const ent = (t, id) => t.entrants.find((e) => e.id === id) || null;
+  const nameOf = (t, id) => { const e = ent(t, id); return e ? e.name : '?'; };
+  const isDq = (t, id) => t.dq.includes(id);
+  const outWhy = (t, id) => ((t.dqWhy || {})[id] === 'w' ? 'снялся' : 'дисквалифицирован');
+  function buildEntrants(t) {  // игроки или команды 2 на 2
+    if (isTeam(t)) return (t.extras.teams || []).map((pair, i) => ({id: 'team' + (i + 1), name: pair.map((pid) => pname(t, pid)).join(' + '), members: pair}));
+    return t.players.map((p) => ({id: p.id, name: p.name}));
+  }
+  function formatReady(t) {  // формат выбран и всё, что ему нужно, разыграно
+    const f = fmt(effFormat(t));
+    if (!t.format || !f) return false;
+    if (f.extra === 'equip') return (t.extras.locked || []).length > 0;
+    if (f.extra === 'troop') return !!t.extras.troop;
+    if (f.extra === 'teams') return (t.extras.teams || []).length * 2 === t.players.length && t.players.length >= 4;
+    return true;
+  }
+  const entrantCount = (t) => isTeam(t) ? Math.floor(t.players.length / 2) : t.players.length;
+
+  // ---------- схемы турнира под любое число участников: группы по 3-5 (лучше по 4) или сразу плей-офф
+  const MAX_PLAYERS = 64;
+  function layoutOptions(n) {
+    const sizes = (g) => { const b = Math.floor(n / g), r = n % g; return Array.from({length: g}, (_, i) => b + (i < r ? 1 : 0)); };
+    const cands = [];
+    for (let g = 1; g <= Math.min(LETTERS.length, Math.floor(n / 3)); g++) {
+      const sz = sizes(g);
+      if (Math.min(...sz) < 3 || Math.max(...sz) > 5) continue;
+      const adv = g * 2, size = pow2(adv), d4 = Math.abs(n / g - 4);
+      cands.push({kind: 'groups', sizes: sz, adv, size, byes: size - adv, games: sz.reduce((a, k) => a + k * (k - 1) / 2, 0), po: adv - 1, d4, score: (size - adv) + d4 * 2});
+    }
+    const byScore = cands.slice().sort((a, b) => a.score - b.score || a.d4 - b.d4);
+    const by4 = cands.slice().sort((a, b) => a.d4 - b.d4 || a.byes - b.byes)[0];
+    const pick = byScore.slice(0, 1);
+    if (by4 && !pick.includes(by4)) pick.push(by4);
+    byScore.forEach((c) => { if (pick.length < 3 && !pick.includes(c)) pick.push(c); });
+    const out = pick.map((c, i) => ({kind: c.kind, sizes: c.sizes, adv: c.adv, size: c.size, byes: c.byes, games: c.games, po: c.po, rec: i === 0}));
+    if (n >= 2) { const size = pow2(n); out.push({kind: 'ko', sizes: [], adv: n, size, byes: size - n, games: 0, po: n - 1, rec: !out.length}); }
+    return out;
+  }
+  function layoutLabel(o) {
+    if (o.kind === 'ko') return 'Без групп, сразу плей-офф';
+    const g = o.sizes.length, same = o.sizes.every((x) => x === o.sizes[0]);
+    if (g === 1) return '1 группа из ' + o.sizes[0];
+    return g + ' ' + plural(g, 'группа', 'группы', 'групп') + (same ? ' по ' + o.sizes[0] : ': ' + o.sizes.join(', '));
+  }
+  const byeText = (L) => L.byes === 1 ? 'лучший победитель групп сразу проходит во второй раунд'
+    : L.byes <= L.sizes.length ? L.byes + ' ' + plural(L.byes, 'лучший победитель', 'лучших победителя', 'лучших победителей') + ' групп сразу проходят во второй раунд'
+    : 'сразу во второй раунд проходят ' + L.byes + ' лучших: все победители групп и лучшие из вторых мест';
+  function layoutDesc(o) {
+    const parts = [];
+    if (o.kind === 'ko') {
+      parts.push('пары тянет колесо');
+      if (o.byes) parts.push(o.byes + ' ' + plural(o.byes, 'участник', 'участника', 'участников') + ' сразу во втором раунде, кого именно, решает колесо');
+    } else if (o.sizes.length === 1) {
+      parts.push('все играют со всеми, двое лучших выходят в финал');
+    } else {
+      parts.push('в группе каждый играет с каждым, двое лучших проходят дальше');
+      parts.push('в плей-офф ' + o.adv);
+      if (o.byes) parts.push(byeText(o));
+    }
+    const rounds = Math.round(Math.log2(o.size));
+    parts.push('боёв: ' + (o.games ? o.games + ' в ' + (o.sizes.length === 1 ? 'группе' : 'группах') + ' и ' : '') + o.po + ' в плей-офф');
+    if (o.kind === 'groups') parts.push('каждый сыграет в группе ' + (Math.min(...o.sizes) - 1 === Math.max(...o.sizes) - 1 ? Math.min(...o.sizes) - 1 : (Math.min(...o.sizes) - 1) + '-' + (Math.max(...o.sizes) - 1)) + ' ' + plural(Math.max(...o.sizes) - 1, 'бой', 'боя', 'боёв'));
+    parts.push('раундов плей-офф: ' + rounds);
+    return parts.join(', ') + '.';
+  }
+
+  // ---------- бои
+  const sideNum = (x) => ({s: Number(x && x.s) || 0, p: Number(x && x.p) || 0});
+  function gameWinner(g) {
+    const a = sideNum(g.a), b = sideNum(g.b);
+    if (a.s !== b.s) return a.s > b.s ? 'a' : 'b';
+    if (a.p !== b.p) return a.p > b.p ? 'a' : 'b';
+    return null;
+  }
+  function mWinner(m) {
+    if (!m) return null;
+    if (m.tech) return m.tech;
+    const g = (m.games || [])[(m.games || []).length - 1];
+    return g ? gameWinner(g) : null;
+  }
+  function mScore(t, m, side) {  // звёзды и % стороны в решающем бою; техническая победа = максимум
+    const k = isTeam(t) ? 2 : 1;
+    if (m.tech) return m.tech === side ? {s: 3 * k, p: 100 * k} : {s: 0, p: 0};
+    const g = (m.games || [])[(m.games || []).length - 1];
+    return g && gameWinner(g) ? sideNum(g[side]) : null;
+  }
+  const fmtScore = (sc) => sc ? sc.s + '★ ' + sc.p + '%' : '';
+
+  // ---------- группы
+  function rr(ids) {  // каждый с каждым: туры по методу «карусели»
+    const list = ids.slice();
+    if (list.length % 2) list.push(null);
+    const n = list.length, tours = [];
+    for (let r = 0; r < n - 1; r++) {
+      const pairs = [];
+      for (let i = 0; i < n / 2; i++) { const a = list[i], b = list[n - 1 - i]; if (a && b) pairs.push(r % 2 ? [b, a] : [a, b]); }
+      tours.push(pairs);
+      list.splice(1, 0, list.pop());
+    }
+    return tours;
+  }
+  function makeGroupMatches(t) {
+    const ms = [];
+    t.groups.forEach((g) => rr(g.ids).forEach((pairs, ti) => pairs.forEach(([a, b], k) =>
+      ms.push({id: 'g' + g.id + (ti + 1) + '-' + (k + 1), st: 'g', grp: g.id, tour: ti + 1, a, b, games: [], tech: null}))));
+    return ms;
+  }
+  const same3 = (x, y) => x.w === y.w && x.s === y.s && x.p === y.p;
+  const cmpRow = (a, b) => (a.dq - b.dq) || (b.w - a.w) || (b.s - a.s) || (b.p - a.p) || (b.tb - a.tb) || a.name.localeCompare(b.name, 'ru');
+  function groupRows(t, g) {
+    const rows = g.ids.map((id) => ({id, name: nameOf(t, id), pl: 0, w: 0, l: 0, s: 0, p: 0, tb: 0, dq: isDq(t, id) ? 1 : 0}));
+    const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+    t.matches.filter((m) => m.grp === g.id && (m.st === 'g' || m.st === 'tb')).forEach((m) => {
+      const w = mWinner(m), A = by[m.a], Bx = by[m.b];
+      if (!w || !A || !Bx) return;
+      if (m.st === 'tb') { (w === 'a' ? A : Bx).tb++; return; }
+      const sa = mScore(t, m, 'a'), sb = mScore(t, m, 'b');
+      A.pl++; Bx.pl++;
+      A.s += sa.s; A.p += sa.p; Bx.s += sb.s; Bx.p += sb.p;
+      if (w === 'a') { A.w++; Bx.l++; } else { Bx.w++; A.l++; }
+    });
+    return rows.sort(cmpRow);
+  }
+  const byesMatter = (t) => !!(t.layout && t.layout.kind !== 'ko' && t.layout.byes);
+  function groupInfo(t, g) {
+    const rows = groupRows(t, g);
+    const gm = t.matches.filter((m) => m.st === 'g' && m.grp === g.id);
+    const played = gm.filter((m) => mWinner(m)).length, done = played === gm.length;
+    const tbOpen = t.matches.some((m) => m.st === 'tb' && m.grp === g.id && !mWinner(m));
+    const need = [];  // равенства, которые решает переигровка: граница 2 и 3 места, а если есть пропуски раунда, ещё и 1 и 2 места
+    if (done) {
+      const alive = rows.filter((r) => !r.dq);
+      (byesMatter(t) ? [1, 2] : [2]).forEach((L) => {
+        const a = alive[L - 1], b = alive[L];
+        if (!a || !b || !same3(a, b) || a.tb !== b.tb) return;
+        const ids = alive.filter((r) => same3(r, a) && r.tb === a.tb).map((r) => r.id);
+        if (!need.some((x) => x.join() === ids.join())) need.push(ids);
+      });
+    }
+    return {rows, played, total: gm.length, done, tbOpen, need, complete: done && !tbOpen && !need.length};
+  }
+  const groupsComplete = (t) => t.groups.length > 0 && t.groups.every((g) => groupInfo(t, g).complete);
+  function addTiebreak(t, g, ids) {
+    const r = 1 + Math.max(0, ...t.matches.filter((m) => m.st === 'tb' && m.grp === g.id).map((m) => m.tbr || 1));
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++)
+      t.matches.push({id: 't' + g.id + r + '-' + i + j, st: 'tb', grp: g.id, tbr: r, a: ids[i], b: ids[j], games: [], tech: null});
+  }
+  function qualifiers(t) {
+    const q = [];
+    t.groups.forEach((g) => groupInfo(t, g).rows.filter((r) => !r.dq).slice(0, 2).forEach((r, i) => q.push(Object.assign({}, r, {grp: g.id, place: i + 1}))));
+    return q;
+  }
+  const avg = (r, k) => r.pl ? r[k] / r.pl : 0;  // группы бывают разного размера, поэтому между группами сравниваем средние за бой
+  const sameAvg = (a, b) => avg(a, 'w') === avg(b, 'w') && avg(a, 's') === avg(b, 's') && avg(a, 'p') === avg(b, 'p');
+  const seedCmp = (a, b) => (a.place - b.place) || (avg(b, 'w') - avg(a, 'w')) || (avg(b, 's') - avg(a, 's')) || (avg(b, 'p') - avg(a, 'p')) || a.name.localeCompare(b.name, 'ru');
+
+  // ---------- плей-офф
+  function seedPositions(size) {  // посев 1 и 2 в разных половинах сетки и так далее
+    let pos = [1];
+    while (pos.length < size) { const n = pos.length * 2; pos = pos.flatMap((x) => [x, n + 1 - x]); }
+    return pos;
+  }
+  function roundName(size, r) {
+    const left = size / Math.pow(2, r - 1);
+    return left === 2 ? 'Финал' : left === 4 ? 'Полуфинал' : left === 8 ? '1/4 финала' : left === 16 ? '1/8 финала' : '1/' + (left / 2) + ' финала';
+  }
+  function poPlan(t) {
+    if (t.layout.kind === 'ko') {
+      const ids = t.entrants.filter((e) => !isDq(t, e.id)).map((e) => e.id), size = pow2(ids.length);
+      return {ids, size, byes: size - ids.length, byeIds: [], tie: null, grp: {}};
+    }
+    const q = qualifiers(t).sort(seedCmp), size = pow2(q.length), byes = size - q.length;
+    let sure = q.slice(0, byes), tie = null;
+    if (byes && byes < q.length && q[byes - 1].place === q[byes].place && sameAvg(q[byes - 1], q[byes])) {  // полное равенство на границе пропуска: решает колесо
+      const blk = q.filter((x) => x.place === q[byes - 1].place && sameAvg(x, q[byes - 1]));
+      sure = sure.filter((x) => !blk.includes(x));
+      tie = {ids: blk.map((x) => x.id), count: byes - sure.length};
+    }
+    return {ids: q.map((x) => x.id), size, byes, byeIds: sure.map((x) => x.id), tie, grp: Object.fromEntries(q.map((x) => [x.id, x.grp])), q};
+  }
+  function feasible(slots, cand, grp) {  // можно ли расставить остальных без пар из одной группы
+    const i = slots.indexOf('');
+    if (i < 0) return true;
+    const pj = slots[i ^ 1];
+    for (let k = 0; k < cand.length; k++) {
+      const c = cand[k];
+      if (pj && pj !== 'BYE' && grp[c] && grp[c] === grp[pj]) continue;
+      slots[i] = c;
+      const ok = feasible(slots, cand.filter((_, x) => x !== k), grp);
+      slots[i] = '';
+      if (ok) return true;
+    }
+    return false;
+  }
+  function allowedFor(slots, i, cand, grp) {
+    const pj = slots[i ^ 1];
+    const ok = cand.filter((c) => {
+      if (pj && pj !== 'BYE' && grp[c] && grp[c] === grp[pj]) return false;
+      slots[i] = c;
+      const f = feasible(slots, cand.filter((x) => x !== c), grp);
+      slots[i] = '';
+      return f;
+    });
+    return ok.length ? ok : cand;  // по-другому никак: тогда пара из одной группы разрешена
+  }
+  function poMatch(t, r, i) {
+    const id = 'p' + r + '-' + i, m = t.matches.find((x) => x.id === id);
+    const a = r === 1 ? t.playoff.slots[2 * i] : poWinner(t, r - 1, 2 * i);
+    const b = r === 1 ? t.playoff.slots[2 * i + 1] : poWinner(t, r - 1, 2 * i + 1);
+    return Object.assign({id, st: 'po', rnd: r, pos: i, games: [], tech: null}, m || {}, {a, b});
+  }
+  function poWinner(t, r, i) {  // id победителя, 'BYE' если пары не было, '' если ещё не решено
+    const m = poMatch(t, r, i);
+    if (m.a === 'BYE' && m.b === 'BYE') return 'BYE';
+    if (m.a === 'BYE') return m.b || '';
+    if (m.b === 'BYE') return m.a || '';
+    if (!m.a || !m.b) return '';
+    if (isDq(t, m.a) !== isDq(t, m.b)) return isDq(t, m.a) ? m.b : m.a;  // дисквалифицированный выбывает
+    const w = mWinner(m);
+    return w ? m[w] : '';
+  }
+  const poRounds = (t) => Math.round(Math.log2(t.playoff.size));
+  function poChampion(t) {
+    if (!t.playoff) return null;
+    const w = poWinner(t, poRounds(t), 0);
+    return w && w !== 'BYE' ? w : null;
+  }
+  function finalize(t) {  // после каждого результата: есть ли чемпион
+    const c = poChampion(t);
+    if (c) {
+      const f = poMatch(t, poRounds(t), 0);
+      if (t.stage !== 'done') { t.finished_at = nowIso(); logTo(t, 'Чемпион турнира: ' + nameOf(t, c)); }
+      t.stage = 'done'; t.champion = c; t.finalist = f.a === c ? f.b : f.a;
+    } else if (t.stage === 'done') { t.stage = 'playoff'; t.champion = null; t.finalist = null; }
+  }
+  function currentRound(t) {
+    if (!t.playoff) return 0;
+    for (let r = 1; r <= poRounds(t); r++) for (let i = 0; i < t.playoff.size / Math.pow(2, r); i++) if (!poWinner(t, r, i)) return r;
+    return poRounds(t);
+  }
+  const champKey = (t) => { const e = ent(t, t.champion); return e && e.members ? e.members.slice().sort().join('+') : t.champion; };
+  function streaks(d) {  // победы подряд у одного чемпиона, по порядку турниров
+    let prev = null, run = 0;
+    const out = {};
+    d.tournaments.filter((t) => t.stage === 'done' && t.champion).forEach((t) => { const k = champKey(t); run = k && k === prev ? run + 1 : 1; prev = k; out[t.id] = run; });
+    return out;
+  }
+  const streakChip = (run) => run >= 2 ? chip(run + ' ' + plural(run, 'победа', 'победы', 'побед') + ' подряд, приз 50$', 'gold') : null;
+
+  // ---------- шифрование и GitHub
+  async function aesKey(usage) {
+    const raw = api.getRaw();
+    if (!raw) throw new Error('нет ключа сайта, открой сайт с паролем заново');
+    return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, [usage]);
+  }
+  async function seal(obj) {
+    if (!api.getRaw()) return {v: 1, plain: obj};  // сайт без пароля
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv}, await aesKey('encrypt'), new TextEncoder().encode(JSON.stringify(obj))));
+    return {v: 1, iv: b64e(iv), ct: b64e(ct), saved_at: nowIso()};
+  }
+  async function unseal(env) {
+    if (!env) return null;
+    if (env.plain) return env.plain;
+    const pt = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64d(env.iv)}, await aesKey('decrypt'), b64d(env.ct));
+    return JSON.parse(new TextDecoder().decode(pt));
+  }
+  function repo() {
+    const m = String(api.meta().repo_url || '').match(/github\.com\/([^/]+)\/([^/#?]+)/);
+    return m ? {o: m[1], r: m[2].replace(/\.git$/, '')} : null;
+  }
+  async function gh(path, opts) {
+    opts = opts || {};
+    const rp = repo();
+    if (!rp) throw new Error('не знаю адрес репозитория сайта');
+    const headers = {'Accept': 'application/vnd.github+json'};
+    if (opts.auth !== false && token()) headers.Authorization = 'Bearer ' + token();
+    if (opts.body) headers['Content-Type'] = 'application/json';
+    return fetch('https://api.github.com/repos/' + rp.o + '/' + rp.r + path, {method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined, cache: 'no-store'});
+  }
+  function httpErr(st, what) {
+    return new Error(st === 401 ? 'ключ GitHub не подходит или истёк, подключи запись заново'
+      : st === 403 ? (what === 'write' ? 'у ключа нет права записи: при создании выбери «Contents: Read and write» для репозитория coc' : 'GitHub временно ограничил запросы, попробуй через минуту')
+      : st === 404 ? 'ключ не видит репозиторий сайта' : 'GitHub ответил ' + st);
+  }
+  async function pull(auth) {
+    const r = await gh('/contents/' + FILE + '?ref=main', {auth});
+    if (r.status === 404) return {data: emptyData(), sha: null};
+    if (!r.ok) throw httpErr(r.status, 'read');
+    const j = await r.json();
+    const env = JSON.parse(new TextDecoder().decode(b64d(String(j.content || '').replace(/\s/g, ''))));
+    return {data: normalize(await unseal(env)), sha: j.sha};
+  }
+  async function push(data, sha, message) {
+    const body = {message, content: b64e(new TextEncoder().encode(JSON.stringify(await seal(data)))), branch: 'main'};
+    if (sha) body.sha = sha;
+    const r = await gh('/contents/' + FILE, {method: 'PUT', body});
+    if (r.status === 409 || r.status === 422) { const e = new Error('файл поменялся'); e.conflict = true; throw e; }
+    if (!r.ok) throw httpErr(r.status, 'write');
+    return ((await r.json()).content || {}).sha || null;
+  }
+  let QUEUE = Promise.resolve();
+  function commit(message, mutate) {
+    const p = QUEUE.then(() => doCommit(message, mutate));
+    QUEUE = p.catch(() => {});
+    return p;
+  }
+  async function doCommit(message, mutate) {
+    if (!token()) { toast('Сначала подключи запись: кнопка «Организатор» во вкладке «Турнир».', 'err'); return false; }
+    BUSY = true;
+    toast('Сохраняю: ' + message + '…', 'busy');
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const cur = await pull(true);  // всегда от свежей версии: вдруг правили с другого устройства
+        if (mutate(cur.data) === false) { toast('Не сохранено: турнир уже поменялся, обнови страницу.', 'err'); return false; }
+        cur.data.updated_at = nowIso();
+        try {
+          SHA = await push(cur.data, cur.sha, 'Турнир: ' + message);
+          DATA = cur.data; LAST = Date.now(); ERR = ''; NOTE = '';
+          toast('Сохранено: ' + message + '.', 'ok');
+          rerender();
+          return true;
+        } catch (e) { if (!e.conflict || attempt === 2) throw e; }
+      }
+      return false;
+    } catch (e) {
+      ERR = 'Не сохранилось: ' + e.message;
+      toast(ERR, 'err');
+      rerender();
+      return false;
+    } finally { BUSY = false; }
+  }
+  function maybeFetch(force) {
+    if (!live() || FETCHING || !repo()) return;
+    if (!force && Date.now() - LAST < 60000) return;
+    LAST = Date.now();
+    FETCHING = pull(!!token()).then((res) => { DATA = res.data; SHA = res.sha; NOTE = ''; ERR = ''; })
+      .catch((e) => { if (!DATA) DATA = embedded() || emptyData(); NOTE = 'Свежие данные не загрузились (' + e.message + '), показано состояние на момент сборки сайта.'; })
+      .finally(() => { FETCHING = null; rerender(); });
+  }
+  function rerender() { if (ROOT && ROOT.isConnected) render(ROOT); }
+
+  // ---------- колесо фортуны
+  let AC = null, lastTick = 0;
+  const soundOn = () => lsGet(SOUND_KEY) !== '0';
+  function audio() {
+    if (!soundOn()) return null;
+    try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); return AC; } catch (e) { return null; }
+  }
+  function tick() {
+    const a = audio();
+    if (!a) return;
+    const now = a.currentTime;
+    if (now - lastTick < 0.035) return;
+    lastTick = now;
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = 'square'; o.frequency.value = 1500;
+    g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(0.035, now + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+    o.connect(g); g.connect(a.destination); o.start(now); o.stop(now + 0.04);
+  }
+  function ding() {
+    const a = audio();
+    if (!a) return;
+    [392, 587.33, 783.99].forEach((f, i) => {
+      const o = a.createOscillator(), g = a.createGain(), t0 = a.currentTime + i * 0.11;
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.09, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.7);
+      o.connect(g); g.connect(a.destination); o.start(t0); o.stop(t0 + 0.75);
+    });
+  }
+  function soundBtn() {
+    const b = btn(soundOn() ? 'Звук: вкл' : 'Звук: выкл', () => { lsSet(SOUND_KEY, soundOn() ? '0' : '1'); b.textContent = soundOn() ? 'Звук: вкл' : 'Звук: выкл'; }, 'sm');
+    return b;
+  }
+  // цвета колеса (холст не видит CSS-переменные, поэтому здесь); подобраны дизайнером, контраст подписей от 10:1
+  const WC = {sliceA: '#4a1d25', sliceB: '#2b231d', sliceC: '#3a2c24', text: '#f3ebdc', win: '#ebbb4f', winText: '#131110', divider: '#6b4f3a',
+    rim: '#17110e', rimEdge: '#c99a3d', rimInner: '#4a3a2c', bulbOn: '#ffd98a', bulbOff: '#5e4a33', glow: 'rgba(255, 196, 84, .85)',
+    hub: '#131110', hubRing: '#c99a3d', hubText: '#ece4d5', pointer: '#da2a43', pointerEdge: '#131110', pin: '#ebbb4f'};
+  function makeWheel(labels, lay) {
+    const cv = h('canvas', {class: 'tr-wheel', role: 'img', 'aria-label': 'Колесо фортуны'});
+    const ctx = cv.getContext('2d');
+    let items = labels.slice(), rot = 0, hi = -1, W = 0, lit = 'all', kick = 0, timer = null;
+    const TAU = Math.PI * 2;
+    function resize() {
+      const col = cv.parentElement, box = col ? col.clientWidth : 480;
+      W = Math.max(220, Math.min(560, box || 480, Math.floor(window.innerHeight * 0.64)));
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      cv.style.width = W + 'px'; cv.style.height = W + 'px';
+      cv.width = Math.round(W * dpr); cv.height = Math.round(W * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw();
+    }
+    const idxAt = (r) => { const n = items.length, step = TAU / n; let a = (-r) % TAU; if (a < 0) a += TAU; return Math.floor(a / step + 1e-9) % n; };
+    function fit(text, maxW) {
+      if (ctx.measureText(text).width <= maxW) return text;
+      let t = text;
+      while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+      return t + '…';
+    }
+    function draw() {  // lit: 'all' | 'none' | 0 | 1 (бегущие огни: горят чётные или нечётные лампочки)
+      if (!W) return;
+      const n = items.length, cx = W / 2, cy = W / 2, R = W / 2 - 30, band = 18;
+      ctx.clearRect(0, 0, W, W);
+      ctx.beginPath(); ctx.arc(cx, cy, R + band, 0, TAU); ctx.fillStyle = WC.rim; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = WC.rimEdge; ctx.stroke();
+      if (n) {
+        const step = TAU / n, fs = n > 34 ? 10.5 : n > 24 ? 12 : n > 14 ? 13.5 : 16;
+        for (let i = 0; i < n; i++) {
+          const a0 = -Math.PI / 2 + rot + i * step;
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, a0, a0 + step); ctx.closePath();
+          ctx.fillStyle = i === hi ? WC.win : (n % 2 && i === n - 1) ? WC.sliceC : (i % 2 ? WC.sliceB : WC.sliceA);
+          ctx.fill();
+          ctx.save(); ctx.translate(cx, cy); ctx.rotate(a0 + step / 2);
+          ctx.font = (i === hi ? '700 ' : '600 ') + fs + 'px "Sofia Sans Semi Condensed", "Noto Sans", system-ui, sans-serif';
+          ctx.fillStyle = i === hi ? WC.winText : WC.text; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+          ctx.fillText(fit(String(items[i]), R * 0.7), R - 14, 0);
+          ctx.restore();
+        }
+        if (n > 1) {
+          ctx.strokeStyle = WC.divider; ctx.lineWidth = 1;
+          for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + rot + i * step; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); ctx.stroke(); }
+        }
+      }
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.lineWidth = 2; ctx.strokeStyle = WC.rimInner; ctx.stroke();
+      const bulbs = Math.max(16, Math.min(32, Math.round(W / 22)));  // лампочки стоят на ободе и не крутятся вместе с колесом
+      for (let k = 0; k < bulbs; k++) {
+        const a = -Math.PI / 2 + (k + 0.5) * TAU / bulbs, on = lit === 'all' || (lit !== 'none' && k % 2 === lit);
+        ctx.save(); ctx.beginPath(); ctx.arc(cx + (R + band / 2) * Math.cos(a), cy + (R + band / 2) * Math.sin(a), 3.6, 0, TAU);
+        if (on) { ctx.shadowColor = WC.glow; ctx.shadowBlur = 9; }
+        ctx.fillStyle = on ? WC.bulbOn : WC.bulbOff; ctx.fill(); ctx.restore();
+      }
+      const hub = Math.max(26, R * 0.17);
+      ctx.beginPath(); ctx.arc(cx, cy, hub, 0, TAU); ctx.fillStyle = WC.hub; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = WC.hubRing; ctx.stroke();
+      ctx.fillStyle = WC.hubText; ctx.font = '900 ' + Math.round(hub * 0.9) + 'px "Sofia Sans Extra Condensed", "Arial Narrow", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('SA', cx, cy + 1);
+      // стрелка с золотой шпилькой; на каждом делении вздрагивает назад
+      ctx.save(); ctx.translate(cx, 14); ctx.rotate(-kick * 0.38);
+      ctx.beginPath(); ctx.moveTo(-15, -8); ctx.lineTo(15, -8); ctx.lineTo(0, 28); ctx.closePath();
+      ctx.fillStyle = WC.pointer; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = WC.pointerEdge; ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, TAU); ctx.fillStyle = WC.pin; ctx.fill();
+      ctx.restore();
+    }
+    function spin(k) {
+      audio();  // звук включается только от нажатия, поэтому прямо здесь
+      clearInterval(timer);
+      return new Promise((resolve) => {
+        const n = items.length;
+        if (!n) { resolve(-1); return; }
+        const step = TAU / n, want = -((k + 0.2 + Math.random() * 0.6) * step), from = rot;
+        let delta = (want - from) % TAU;
+        if (delta < 0) delta += TAU;
+        const reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+        const total = (reduce ? 1 : 5 + rnd(3)) * TAU + delta, dur = reduce ? 900 : 5200 + rnd(900);
+        const t0 = performance.now();
+        let last = idxAt(from);
+        hi = -1;
+        const ease = (x) => 1 - Math.pow(1 - x, 4);
+        const frame = (now) => {
+          const x = Math.min(1, (now - t0) / dur);
+          rot = from + total * ease(x);
+          const ix = idxAt(rot);
+          if (ix !== last) { last = ix; tick(); if (!reduce) kick = 1; }
+          kick *= 0.82;
+          lit = reduce ? 'all' : Math.floor((now - t0) / 140) % 2;
+          draw();
+          if (x < 1) { requestAnimationFrame(frame); return; }
+          rot = from + total; hi = k; kick = 0; lit = 'all'; draw(); ding();
+          if (!reduce) { let b = 0; timer = setInterval(() => { b++; lit = b % 2 ? 'none' : 'all'; draw(); if (b >= 6) { clearInterval(timer); lit = 'all'; draw(); } }, 150); }
+          resolve(k);
+        };
+        requestAnimationFrame(frame);
+      });
+    }
+    function set(list) {
+      items = list.slice(); hi = -1;
+      if (lay) { const was = lay.classList.contains('nowheel'); lay.classList.toggle('nowheel', !items.length); if (was && items.length) requestAnimationFrame(resize); }
+      draw();
+    }
+    const onResize = () => resize();
+    window.addEventListener('resize', onResize);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => draw());
+    return {canvas: cv, resize, spin, set, size: () => items.length, destroy: () => { clearInterval(timer); window.removeEventListener('resize', onResize); }};
+  }
+  function dialog(title, build, opts) {
+    opts = opts || {};
+    const dlg = h('dialog', {class: 'tr-dlg' + (opts.wide ? ' wide' : ''), 'aria-label': title});
+    let closed = false;
+    const close = () => { if (closed) return; closed = true; try { dlg.close(); } catch (e) {} dlg.remove(); (opts.cleanup || []).forEach((f) => f()); };
+    const body = h('div', {class: 'tr-dlg-b'});
+    dlg.append(h('div', {class: 'tr-dlg-h'}, h('h3', {text: title}), h('button', {class: 'tr-x', type: 'button', 'aria-label': 'Закрыть', onclick: close}, '×')), body);
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+    document.body.appendChild(dlg);
+    const api2 = {dlg, body, close, cleanup: (f) => { opts.cleanup = (opts.cleanup || []).concat(f); }};
+    build(body, close, api2);
+    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+    return api2;
+  }
+  const put = (el, ...kids) => { el.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false)); return el; };
+  function wheelIn(body, labels, d) {  // колесо слева, справа результат, кнопки и что уже разыграно (на телефоне друг под другом)
+    const lay = h('div', {class: 'tr-wl'}), col = h('div', {class: 'tr-wl-wheel'}), side = h('div', {class: 'tr-wl-side'});
+    const w = makeWheel(labels, lay);
+    col.append(w.canvas);
+    lay.append(col, side);
+    body.append(lay);
+    if (!labels.length) lay.classList.add('nowheel');
+    requestAnimationFrame(() => w.resize());
+    d.cleanup(w.destroy);
+    w.side = side;
+    return w;
+  }
+  const resultBox = (hint) => h('div', {class: 'tr-res', 'aria-live': 'polite'}, hint ? h('div', {class: 'tr-res-k', text: hint}) : null);
+  function showResult(box, kicker, name, text) {
+    box.replaceChildren();
+    put(box, h('div', {class: 'tr-res-k', text: kicker}), h('div', {class: 'tr-res-n', text: name}), text ? h('p', {text}) : null);
+  }
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // ---------- окна организатора
+  function tokenDialog() {
+    dialog('Режим организатора', (body, close) => {
+      const inp = h('input', {type: 'password', class: 'tr-in', placeholder: 'github_pat_…', autocomplete: 'off', spellcheck: 'false'});
+      const out = h('p', {class: 'tr-small', 'aria-live': 'polite'});
+      body.append(
+        h('p', {text: 'Записывать турнир может только тот, у кого на устройстве есть ключ доступа к репозиторию сайта на GitHub. Ключ хранится только в этом браузере.'}),
+        h('ol', {class: 'tr-ol'},
+          h('li', null, 'Открой ', h('a', {href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener'}, 'создание ключа на GitHub'), '.'),
+          h('li', {text: 'Название любое, например «Турнир». Срок: на год.'}),
+          h('li', {text: 'Repository access: Only select repositories, выбери coc.'}),
+          h('li', {text: 'Permissions: Contents, Read and write. Больше ничего не нужно.'}),
+          h('li', {text: 'Нажми Generate token, скопируй ключ и вставь сюда.'})),
+        inp, out,
+        h('div', {class: 'tr-row'}, btn('Подключить', async () => {
+          const v = inp.value.trim();
+          if (!v) { out.textContent = 'Вставь ключ.'; return; }
+          out.textContent = 'Проверяю ключ…';
+          lsSet(TOKEN_KEY, v);
+          try {
+            const r = await gh('');
+            if (!r.ok) throw httpErr(r.status, 'read');
+            out.textContent = 'Ключ работает.';
+            lsSet(SHOW_KEY, null, 'sessionStorage');
+            close();
+            maybeFetch(true);
+            toast('Режим организатора включён на этом устройстве.', 'ok');
+          } catch (e) { lsSet(TOKEN_KEY, null); out.textContent = 'Не подошёл: ' + e.message; }
+        }, 'primary')));
+      setTimeout(() => inp.focus(), 50);
+    });
+  }
+  function createTour(month) {
+    const id = 't' + Date.now().toString(36);
+    commit('новый турнир', (d) => {
+      if (d.tournaments.some((t) => t.month === month && t.stage !== 'done')) return false;
+      d.tournaments.push({id, month, title: 'Турнир, ' + api.monthName(month).toLowerCase(), created_at: nowIso(), stage: 'setup', players: [], entrants: [], groups: [],
+        matches: [], dq: [], log: [], exclude: [], extras: {}, deadlines: {}, format: null, formatPick: null, layout: null, playoff: null});
+      return true;
+    });
+  }
+  function resetSetupAfter(x, what) {  // поменялись участники или формат: всё, что от них зависит, заново
+    if (what === 'players') { x.format = x.format || null; if (isTeam(x)) x.extras.teams = null; }
+    if (what === 'format') x.extras = {};
+    x.layout = null; x.entrants = []; x.groups = []; x.matches = []; x.playoff = null;
+  }
+  function formatDialog(t) {
+    const pool = FORMATS.filter((f) => !t.exclude.includes(f.id));
+    dialog('Колесо форматов', (body, close, d) => {
+      const w = wheelIn(body, pool.map((f) => f.name), d);
+      const res = resultBox('Нажми «Крутить»: колесо выберет формат турнира из ' + pool.length + '.');
+      let picked = null;
+      const spinB = btn('Крутить', async () => {
+        spinB.disabled = true; acceptB.hidden = true; res.replaceChildren();
+        const k = rnd(pool.length);
+        await w.spin(k);
+        picked = pool[k];
+        showResult(res, 'Выпало', picked.name, picked.text);
+        spinB.disabled = false; spinB.textContent = 'Крутить ещё раз'; spinB.classList.remove('primary'); acceptB.hidden = false;
+      }, 'primary');
+      const acceptB = btn('Принять формат', async () => {
+        acceptB.disabled = true;
+        const ok = await commit('формат ' + picked.name, (dd) => {
+          const x = findT(dd, t.id);
+          if (!x || x.stage !== 'setup') return false;
+          x.format = picked.id; x.formatPick = null; resetSetupAfter(x, 'format');
+          logTo(x, 'Колесо форматов: ' + picked.name);
+          return true;
+        });
+        if (ok) close(); else acceptB.disabled = false;
+      }, 'primary', {hidden: true});
+      w.side.append(res, h('div', {class: 'tr-row'}, acceptB, spinB, soundBtn()));
+    }, {wide: true});
+  }
+  function excludeDialog(t) {
+    dialog('Какие форматы на колесе', (body, close) => {
+      const boxes = FORMATS.map((f) => { const c = h('input', {type: 'checkbox'}); c.checked = !t.exclude.includes(f.id); return [f, c]; });
+      body.append(h('p', {class: 'tr-small', text: 'Сними галочку, если формат не нужен в этот раз (например, уже был в прошлом месяце).'}),
+        h('div', {class: 'tr-checks'}, boxes.map(([f, c]) => h('label', {class: 'tr-check'}, c, ' ' + f.name))),
+        h('div', {class: 'tr-row'}, btn('Сохранить', async () => {
+          const ex = boxes.filter(([, c]) => !c.checked).map(([f]) => f.id);
+          if (ex.length >= FORMATS.length) { toast('На колесе должен остаться хотя бы один формат.', 'err'); return; }
+          if (await commit('форматы на колесе', (dd) => { const x = findT(dd, t.id); if (!x) return false; x.exclude = ex; return true; })) close();
+        }, 'primary')));
+    });
+  }
+  function anyDialog(t) {
+    dialog('Any Choice: какой формат выбрали игроки', (body, close) => {
+      const sel = h('select', {class: 'tr-in'}, FORMATS.filter((f) => f.id !== 'any').map((f) => h('option', {value: f.id, text: f.name})));
+      if (t.formatPick) sel.value = t.formatPick;
+      body.append(sel, h('div', {class: 'tr-row'}, btn('Сохранить', async () => {
+        const f = fmt(sel.value);
+        if (await commit('Any Choice: ' + f.name, (dd) => { const x = findT(dd, t.id); if (!x || x.stage !== 'setup') return false; x.formatPick = f.id; resetSetupAfter(x, 'format'); logTo(x, 'Any Choice: игроки выбрали ' + f.name); return true; })) close();
+      }, 'primary')));
+    });
+  }
+  function equipDialog(t) {
+    const all = equipFlat();
+    let locked = (t.extras.locked || []).slice();
+    dialog('Limited Equipment: блокировка снаряжения', (body, close, d) => {
+      const cnt = h('input', {type: 'number', min: 1, max: 20, value: t.extras.lockCount || Math.max(3, locked.length), class: 'tr-in tr-num', 'aria-label': 'Сколько заблокировать'});
+      const pool = () => all.filter((x) => !locked.includes(x.name));
+      const chips = h('div', {class: 'tr-chips'});
+      const res = resultBox();
+      const paint = () => {
+        chips.replaceChildren(...(locked.length ? locked.map((n) => chip(n + ', ' + heroOf(n), 'bad')) : [h('span', {class: 'mut', text: 'пока ничего не заблокировано'})]));
+        const full = locked.length >= Number(cnt.value || 1);
+        spinB.disabled = full || !pool().length; doneB.disabled = !locked.length;
+      };
+      const w = wheelIn(body, pool().map((x) => x.name), d);
+      w.side.append(h('div', {class: 'tr-row'}, h('label', {class: 'tr-lbl'}, 'Сколько заблокировать ', cnt)));
+      const spinB = btn('Крутить', async () => {
+        spinB.disabled = true;
+        const p = pool(), k = rnd(p.length);
+        await w.spin(k);
+        locked.push(p[k].name);
+        showResult(res, 'Заблокировано', p[k].name, heroOf(p[k].name));
+        await wait(900);
+        w.set(pool().map((x) => x.name));
+        paint();
+      }, 'primary');
+      const fastB = btn('Быстро', () => { const n = Math.max(0, Number(cnt.value || 1) - locked.length); shuffle(pool()).slice(0, n).forEach((x) => locked.push(x.name)); w.set(pool().map((x) => x.name)); paint(); });
+      const clearB = btn('Сбросить', () => { locked = []; w.set(pool().map((x) => x.name)); res.replaceChildren(); paint(); });
+      const doneB = btn('Готово', async () => {
+        if (await commit('блокировка снаряжения', (dd) => { const x = findT(dd, t.id); if (!x || x.stage !== 'setup') return false; x.extras.locked = locked.slice(); x.extras.lockCount = Number(cnt.value || locked.length); logTo(x, 'Заблокировано снаряжение: ' + locked.join(', ')); return true; })) close();
+      }, 'primary');
+      cnt.addEventListener('input', paint);
+      w.side.append(res, h('div', {class: 'tr-row'}, spinB, fastB, doneB, clearB, soundBtn()), chips);
+      paint();
+    }, {wide: true});
+  }
+  function troopDialog(t) {
+    const pool = lists().meta;
+    dialog('Mono-Troop: юнит турнира', (body, close, d) => {
+      const w = wheelIn(body, pool, d);
+      const res = resultBox();
+      let picked = t.extras.troop || null;
+      const sel = h('select', {class: 'tr-in'}, h('option', {value: '', text: 'или выбери сам…'}), lists().troops.map((n) => h('option', {value: n, text: n})));
+      const acceptB = btn('Принять', async () => {
+        if (!picked) return;
+        if (await commit('юнит ' + picked, (dd) => { const x = findT(dd, t.id); if (!x || x.stage !== 'setup') return false; x.extras.troop = picked; logTo(x, 'Юнит турнира: ' + picked); return true; })) close();
+      }, 'primary', {disabled: !picked});
+      sel.addEventListener('change', () => { if (sel.value) { picked = sel.value; showResult(res, 'Выбрано', picked); acceptB.disabled = false; } });
+      const spinB = btn('Крутить', async () => {
+        spinB.disabled = true; acceptB.disabled = true;
+        const k = rnd(pool.length);
+        await w.spin(k);
+        picked = pool[k];
+        showResult(res, 'Выпало', picked);
+        spinB.disabled = false; spinB.textContent = 'Крутить ещё раз'; acceptB.disabled = false;
+      }, 'primary');
+      w.side.append(res, h('div', {class: 'tr-row'}, spinB, acceptB, soundBtn()), sel);
+    }, {wide: true});
+  }
+  function teamsDialog(t) {
+    const players = t.players.slice();
+    if (players.length % 2 || players.length < 4) { toast('Для Team Work нужно чётное число участников, хотя бы 4. Сейчас ' + players.length + '.', 'err'); return; }
+    let order = [];
+    dialog('Team Work: команды 2 на 2', (body, close, d) => {
+      const left = () => players.filter((p) => !order.includes(p.id));
+      const w = wheelIn(body, left().map((p) => p.name), d);
+      const res = resultBox();
+      const box = h('div', {class: 'tr-teams'});
+      const paint = () => {
+        const teams = [];
+        for (let i = 0; i < order.length; i += 2) teams.push(order.slice(i, i + 2));
+        box.replaceChildren(...teams.map((tm, i) => h('div', {class: 'tr-team'}, h('b', {text: 'Команда ' + (i + 1)}), h('span', {text: tm.map((pid) => pname(t, pid)).join(' + ') + (tm.length < 2 ? ' + …' : '')}))));
+        spinB.disabled = !left().length; fastB.disabled = !left().length; doneB.disabled = !!left().length;
+      };
+      const spinB = btn('Крутить', async () => {
+        spinB.disabled = true;
+        const l = left(), k = rnd(l.length);
+        await w.spin(k);
+        order.push(l[k].id);
+        showResult(res, order.length % 2 ? 'В команду ' + Math.ceil(order.length / 2) : 'Напарник в команду ' + (order.length / 2), l[k].name);
+        await wait(700);
+        w.set(left().map((p) => p.name));
+        paint();
+      }, 'primary');
+      const fastB = btn('Быстро', () => { order = order.concat(shuffle(left().map((p) => p.id))); w.set([]); paint(); });
+      const doneB = btn('Готово', async () => {
+        const teams = [];
+        for (let i = 0; i < order.length; i += 2) teams.push(order.slice(i, i + 2));
+        if (await commit('команды Team Work', (dd) => { const x = findT(dd, t.id); if (!x || x.stage !== 'setup') return false; x.extras.teams = teams; x.layout = null; x.entrants = []; x.groups = []; x.matches = []; logTo(x, 'Команды: ' + teams.map((tm) => tm.map((pid) => pname(x, pid)).join(' + ')).join('; ')); return true; })) close();
+      }, 'primary');
+      w.side.append(res, h('div', {class: 'tr-row'}, spinB, fastB, doneB, btn('Сбросить', () => { order = []; w.set(left().map((p) => p.name)); res.replaceChildren(); paint(); }), soundBtn()), box);
+      paint();
+    }, {wide: true});
+  }
+  function groupDrawDialog(t) {
+    const L = t.layout, ents = buildEntrants(t);
+    const groups = L.sizes.map((k, i) => ({id: LETTERS[i], ids: [], size: k}));
+    const order = [];  // порядок мест: А1, B1, C1, A2…
+    for (let r = 0; r < Math.max(...L.sizes); r++) groups.forEach((g, gi) => { if (r < L.sizes[gi]) order.push(gi); });
+    let drawn = [];
+    dialog('Жеребьёвка групп', (body, close, d) => {
+      const left = () => ents.filter((e) => !drawn.includes(e.id));
+      const w = wheelIn(body, left().map((e) => e.name), d);
+      const res = resultBox();
+      const box = h('div', {class: 'tr-gboxes'});
+      const paint = () => {
+        const lastId = drawn[drawn.length - 1];
+        box.replaceChildren(...groups.map((g) => h('div', {class: 'tr-gbox'}, h('b', {text: 'Группа ' + g.id}),
+          h('ul', null, Array.from({length: g.size}, (_, i) => h('li', {class: (g.ids[i] ? '' : 'mut') + (g.ids[i] && g.ids[i] === lastId ? ' new' : '')},
+            h('span', {class: 'tr-slot', text: g.id + (i + 1)}), h('bdi', {text: g.ids[i] ? (ents.find((e) => e.id === g.ids[i]) || {}).name : '…'})))))));
+        const more = !!left().length;
+        spinB.disabled = !more; fastB.disabled = !more; doneB.disabled = more;
+      };
+      const place = (id) => { const gi = order[drawn.length]; drawn.push(id); groups[gi].ids.push(id); return groups[gi]; };
+      const spinB = btn('Крутить', async () => {
+        spinB.disabled = true; fastB.disabled = true;
+        const l = left(), k = rnd(l.length);
+        await w.spin(k);
+        const g = place(l[k].id);
+        showResult(res, 'В группу ' + g.id, l[k].name);
+        await wait(700);
+        w.set(left().map((e) => e.name));
+        paint();
+      }, 'primary');
+      const fastB = btn('Быстро', () => { shuffle(left()).forEach((e) => place(e.id)); w.set([]); paint(); });
+      const doneB = btn('Готово, начать турнир', async () => {
+        if (await commit('жеребьёвка групп', (dd) => {
+          const x = findT(dd, t.id);
+          if (!x || x.stage !== 'setup') return false;
+          x.entrants = ents; x.groups = groups.map((g) => ({id: g.id, ids: g.ids.slice()}));
+          x.matches = makeGroupMatches(x); x.stage = 'groups'; x.started_at = nowIso();
+          logTo(x, 'Жеребьёвка групп: ' + x.groups.map((g) => g.id + ': ' + g.ids.map((id) => nameOf(x, id)).join(', ')).join('; '));
+          return true;
+        })) close();
+      }, 'primary');
+      w.side.append(res, h('div', {class: 'tr-row'}, spinB, fastB, doneB, btn('Сбросить', () => { drawn = []; groups.forEach((g) => { g.ids = []; }); w.set(left().map((e) => e.name)); res.replaceChildren(); paint(); }), soundBtn()), box);
+      paint();
+    }, {wide: true});
+  }
+  function playoffDrawDialog(t) {
+    const ko = t.layout.kind === 'ko';
+    if (ko) t = Object.assign({}, t, {entrants: buildEntrants(t)});
+    const plan = poPlan(t), size = plan.size, pos = seedPositions(size);
+    const fresh = () => {
+      const s = Array(size).fill('');
+      for (let seed = 1; seed <= plan.byes; seed++) { const i = pos.indexOf(seed); s[i ^ 1] = 'BYE'; if (seed <= plan.byeIds.length) s[i] = plan.byeIds[seed - 1]; }
+      return s;
+    };
+    let slots = fresh();
+    const byeSlots = () => { const out = []; for (let seed = 1; seed <= plan.byes; seed++) out.push(pos.indexOf(seed)); return out; };
+    dialog(ko ? 'Жеребьёвка сетки' : 'Жеребьёвка плей-офф', (body, close, d) => {
+      const used = () => slots.filter((x) => x && x !== 'BYE');
+      const left = () => plan.ids.filter((id) => !used().includes(id));
+      const nextSlot = () => { const b = byeSlots().find((i) => !slots[i]); return b !== undefined ? b : slots.indexOf(''); };
+      const candidates = () => {
+        const i = nextSlot();
+        if (i < 0) return [];
+        if (slots[i ^ 1] === 'BYE') return ko ? left() : left().filter((id) => (plan.tie ? plan.tie.ids : []).includes(id));
+        return allowedFor(slots, i, left(), plan.grp);
+      };
+      const nm = (id) => nameOf(t, id);
+      const w = wheelIn(body, candidates().map(nm), d);
+      const res = resultBox();
+      const box = h('div', {class: 'tr-pairs'});
+      const paint = () => {
+        const pairs = [];
+        for (let i = 0; i < size; i += 2) pairs.push([slots[i], slots[i + 1]]);
+        const lbl = (x) => x === 'BYE' ? h('span', {class: 'mut', text: 'пропуск раунда'}) : x ? h('bdi', {text: nm(x) + (plan.grp[x] ? ' (' + plan.grp[x] + ')' : '')}) : h('span', {class: 'mut', text: '…'});
+        box.replaceChildren(h('div', {class: 'tr-small', text: roundName(size, 1) + ':'}), ...pairs.map(([a, b], i) => h('div', {class: 'tr-pair'}, h('span', {class: 'tr-pair-n', text: i + 1}), lbl(a), h('span', {class: 'mut', text: 'против'}), lbl(b))));
+        const more = nextSlot() >= 0;
+        spinB.disabled = !more; fastB.disabled = !more; doneB.disabled = more;
+      };
+      const spinB = btn('Крутить', async () => {
+        spinB.disabled = true; fastB.disabled = true;
+        const i = nextSlot(), c = candidates(), k = rnd(c.length);
+        await w.spin(k);
+        slots[i] = c[k];
+        const bye = slots[i ^ 1] === 'BYE';
+        showResult(res, bye ? 'Сразу во второй раунд' : 'В сетку', nm(c[k]));
+        await wait(700);
+        w.set(candidates().map(nm));
+        paint();
+      }, 'primary');
+      const fastB = btn('Быстро', () => { while (nextSlot() >= 0) { const i = nextSlot(), c = candidates(); slots[i] = c[rnd(c.length)]; } w.set([]); paint(); });
+      const doneB = btn('Готово', async () => {
+        if (await commit(ko ? 'жеребьёвка сетки' : 'жеребьёвка плей-офф', (dd) => {
+          const x = findT(dd, t.id);
+          if (!x || (ko ? x.stage !== 'setup' : (x.stage !== 'groups' || !groupsComplete(x)))) return false;
+          if (ko) { x.entrants = buildEntrants(x); x.groups = []; x.matches = []; x.started_at = nowIso(); }
+          x.playoff = {size, slots: slots.slice(), drawn_at: nowIso()};
+          x.stage = 'playoff';
+          const pr = []; for (let i = 0; i < size; i += 2) pr.push(slots[i] === 'BYE' ? nameOf(x, slots[i + 1]) + ' (пропуск)' : slots[i + 1] === 'BYE' ? nameOf(x, slots[i]) + ' (пропуск)' : nameOf(x, slots[i]) + ' против ' + nameOf(x, slots[i + 1]));
+          logTo(x, 'Жеребьёвка плей-офф: ' + pr.join('; '));
+          finalize(x);
+          return true;
+        })) close();
+      }, 'primary');
+      const notes = [];
+      if (plan.byes && !ko) notes.push(h('p', {class: 'tr-small', text: 'Сразу во второй раунд (по месту в группе, потом по доле побед, средним звёздам и среднему %): ' + (plan.byeIds.map(nm).join(', ') || 'решит колесо') + '.' +
+        (plan.tie ? ' У ' + plan.tie.ids.map(nm).join(', ') + ' всё поровну, ' + (plan.tie.count === 1 ? 'кто ещё пропускает' : 'кто ещё ' + plan.tie.count + ' пропускают') + ' первый раунд, решает колесо.' : '')}));
+      if (plan.byes && ko) notes.push(h('p', {class: 'tr-small', text: 'Сначала колесо решает, ' + (plan.byes === 1 ? 'кто пропускает' : 'какие ' + plan.byes + ' ' + plural(plan.byes, 'участник', 'участника', 'участников') + ' пропускают') + ' первый раунд.'}));
+      if (!ko && t.groups.length > 1) notes.push(h('p', {class: 'tr-small', text: 'Игроки из одной группы в первом раунде не встречаются, колесо показывает только подходящих.'}));
+      w.side.append(res, h('div', {class: 'tr-row'}, spinB, fastB, doneB, btn('Сбросить', () => { slots = fresh(); w.set(candidates().map(nm)); res.replaceChildren(); paint(); }), soundBtn()), ...notes, box);
+      paint();
+    }, {wide: true});
+  }
+  function editableMatch(t, m) {
+    if (!org()) return false;
+    if (m.st === 'g' || m.st === 'tb') return t.stage === 'groups';
+    if (m.st === 'po') {
+      if (!m.a || !m.b || m.a === 'BYE' || m.b === 'BYE') return false;
+      if (m.rnd >= poRounds(t)) return true;
+      const next = poMatch(t, m.rnd + 1, m.pos >> 1);
+      return !(next.games || []).length && !next.tech;
+    }
+    return false;
+  }
+  function resultDialog(t, mid) {
+    const m = mid.startsWith('p') ? (() => { const [r, i] = mid.slice(1).split('-').map(Number); return poMatch(t, r, i); })() : t.matches.find((x) => x.id === mid);
+    if (!m) return;
+    const team = isTeam(t), f = fmt(effFormat(t));
+    const na = nameOf(t, m.a), nb = nameOf(t, m.b);
+    const last = (m.games || [])[(m.games || []).length - 1];
+    const replay = !!(last && !gameWinner(last));
+    dialog(na + ' против ' + nb, (body, close) => {
+      const prev = last && gameWinner(last) && !m.tech ? last : null;  // «Изменить»: начинаем с того, что уже внесено
+      const sideInputs = (label, members, pv) => {
+        const rows = (members || [null]).map((pid, idx) => {
+          const st = h('div', {class: 'tr-stars', role: 'group', 'aria-label': 'звёзды'});
+          let val = null;
+          const bs = [0, 1, 2, 3].map((n) => { const b = h('button', {type: 'button', class: 'btn sm', text: n + '★', 'aria-pressed': 'false'}); b.addEventListener('click', () => { val = n; bs.forEach((x, k) => { x.classList.toggle('sel', k === n); x.setAttribute('aria-pressed', k === n ? 'true' : 'false'); }); }); return b; });
+          st.append(...bs);
+          const pc = h('input', {type: 'number', min: 0, max: 100, step: 1, class: 'tr-in tr-num', placeholder: '%', inputmode: 'numeric', 'aria-label': 'процент разрушения'});
+          const init = pv ? (members ? (pv.parts || [])[idx] : pv) : null;
+          if (init && init.s !== undefined) { bs[Number(init.s)] && bs[Number(init.s)].click(); pc.value = init.p; }
+          return {el: h('div', {class: 'tr-att'}, pid ? h('span', {class: 'tr-att-n', text: pname(t, pid)}) : null, st, h('label', {class: 'tr-lbl'}, pc, ' %')), get: () => ({s: val, p: pc.value === '' ? null : Number(pc.value)})};
+        });
+        return {el: h('div', {class: 'tr-side'}, h('div', {class: 'tr-side-n', text: label}), h('div', {class: 'tr-small', text: members ? 'атаки игроков команды на базы соперников' : 'его атака на базу соперника'}), rows.map((r) => r.el)), rows};
+      };
+      const ea = ent(t, m.a), eb = ent(t, m.b);
+      const A = sideInputs(na, team && ea ? ea.members : null, prev && prev.a), Bs = sideInputs(nb, team && eb ? eb.members : null, prev && prev.b);
+      const bans = f && f.extra === 'bans' ? {a: h('input', {class: 'tr-in', placeholder: na + ' запретил сопернику…', value: (m.bans || {}).a || ''}), b: h('input', {class: 'tr-in', placeholder: nb + ' запретил сопернику…', value: (m.bans || {}).b || ''})} : null;
+      const err = h('p', {class: 'tr-err', 'aria-live': 'polite'});
+      const hist = (m.games || []).map((g, i) => h('li', null, (i + 1) + '-й бой: ' + na + ' ' + fmtScore(sideNum(g.a)) + ' : ' + fmtScore(sideNum(g.b)) + ' ' + nb + (gameWinner(g) ? '' : ', ничья')));
+      if (hist.length) body.append(h('div', {class: 'tr-small'}, 'Уже внесено:'), h('ul', {class: 'tr-ol'}, hist));
+      if (m.tech) body.append(h('p', {class: 'tr-small', text: 'Сейчас: техническая победа ' + (m.tech === 'a' ? na : nb) + '.'}));
+      put(body, h('p', {class: 'tr-small', text: replay ? 'Прошлый бой закончился вничью: внеси переигровку.' : (last && gameWinner(last) ? 'Новый результат заменит последний бой.' : 'Звёзды и процент разрушения каждого. Больше звёзд выигрывает, при равных звёздах больше %, всё равно: ничья и переигровка.')}),
+        h('div', {class: 'tr-sides'}, A.el, Bs.el), bans ? h('div', {class: 'tr-bans'}, h('div', {class: 'tr-small', text: f.id === 'fox' ? 'Sly Fox: какие 3 снаряжения запретили' : 'Absolute Sly Fox: запреты (до 2 юнитов, 3 зелий и 3 снаряжения)'}), bans.a, bans.b) : null, err);
+      const collect = (S) => {
+        const parts = S.rows.map((r) => r.get());
+        if (parts.some((x) => x.s === null || x.p === null || Number.isNaN(x.p))) return null;
+        if (parts.some((x) => x.p < 0 || x.p > 100 || (x.s === 3) !== (x.p === 100) || (x.s === 2 && x.p < 50) || (x.s === 0 && x.p >= 50))) return 'bad';
+        return parts.length > 1 ? {s: parts.reduce((a, x) => a + x.s, 0), p: parts.reduce((a, x) => a + x.p, 0), parts} : parts[0];
+      };
+      const save = btn('Сохранить результат', async () => {
+        const a = collect(A), b = collect(Bs);
+        if (!a || !b) { err.textContent = 'Выбери звёзды и впиши процент у обоих.'; return; }
+        if (a === 'bad' || b === 'bad') { err.textContent = 'Проверь цифры: 3★ только при 100%, 2★ от 50%, 0★ меньше 50%, процент от 0 до 100.'; return; }
+        const game = {a, b, at: nowIso()}, gw = gameWinner(game);
+        const text = (m.st === 'po' ? roundName(t.playoff.size, m.rnd) : m.st === 'tb' ? 'Переигровка, группа ' + m.grp : 'Группа ' + m.grp) + ': ' + na + ' ' + fmtScore(a) + ' : ' + fmtScore(b) + ' ' + nb + (gw ? '' : ', ничья, нужна переигровка');
+        save.disabled = true;
+        const ok = await commit('результат ' + na + ' против ' + nb, (dd) => {
+          const x = findT(dd, t.id);
+          if (!x) return false;
+          let rec = x.matches.find((y) => y.id === m.id);
+          if (!rec && m.st === 'po') { rec = {id: m.id, st: 'po', rnd: m.rnd, pos: m.pos, games: [], tech: null}; x.matches.push(rec); }
+          if (!rec) return false;
+          if (rec.tech) { rec.games = []; rec.tech = null; }
+          const lg = rec.games[rec.games.length - 1];
+          if (lg && gameWinner(lg)) rec.games[rec.games.length - 1] = game; else rec.games.push(game);
+          if (bans) rec.bans = {a: bans.a.value.trim(), b: bans.b.value.trim()};
+          logTo(x, text);
+          if (x.stage === 'playoff' || x.stage === 'done') finalize(x);
+          return true;
+        });
+        if (ok) close(); else save.disabled = false;
+      }, 'primary');
+      const tech = (side) => btn('Тех. поражение: ' + (side === 'a' ? na : nb) + ' не пришёл', async () => {
+        const win = side === 'a' ? 'b' : 'a';
+        if (!confirm('Засчитать техническое поражение ' + (side === 'a' ? na : nb) + '?')) return;
+        if (await commit('тех. поражение ' + (side === 'a' ? na : nb), (dd) => {
+          const x = findT(dd, t.id);
+          if (!x) return false;
+          let rec = x.matches.find((y) => y.id === m.id);
+          if (!rec && m.st === 'po') { rec = {id: m.id, st: 'po', rnd: m.rnd, pos: m.pos, games: [], tech: null}; x.matches.push(rec); }
+          if (!rec) return false;
+          rec.tech = win;
+          logTo(x, 'Техническое поражение: ' + (side === 'a' ? na : nb) + ' (бой против ' + (side === 'a' ? nb : na) + ')');
+          if (x.stage === 'playoff' || x.stage === 'done') finalize(x);
+          return true;
+        })) close();
+      }, 'sm');
+      const clear = (m.games || []).length || m.tech ? btn('Очистить результат', async () => {
+        if (!confirm('Стереть все внесённые бои этой пары?')) return;
+        if (await commit('очищен бой ' + na + ' против ' + nb, (dd) => { const x = findT(dd, t.id); const rec = x && x.matches.find((y) => y.id === m.id); if (!rec) return false; rec.games = []; rec.tech = null; logTo(x, 'Очищен бой ' + na + ' против ' + nb); if (x.stage === 'playoff' || x.stage === 'done') finalize(x); return true; })) close();
+      }, 'sm') : null;
+      body.append(h('div', {class: 'tr-row'}, save), h('div', {class: 'tr-row tr-row-sm'}, tech('a'), tech('b'), clear));
+    }, {wide: true});
+  }
+  function dqDialog(t) {
+    const alive = t.entrants.filter((e) => !isDq(t, e.id));
+    dialog('Участник выбывает', (body, close) => {
+      const sel = h('select', {class: 'tr-in'}, alive.map((e) => h('option', {value: e.id, text: e.name})));
+      const why = h('select', {class: 'tr-in'}, h('option', {value: 'w', text: 'снялся сам (не может играть)'}), h('option', {value: 'd', text: 'дисквалификация за нарушение правил'}));
+      body.append(h('p', {text: 'Участник выбывает из турнира: все его несыгранные бои засчитываются соперникам технической победой, в плей-офф соперник проходит дальше.'}),
+        h('div', {class: 'tr-row'}, sel, why),
+        h('div', {class: 'tr-row'}, btn('Подтвердить', async () => {
+          const id = sel.value, nm = nameOf(t, id), w = why.value, label = w === 'w' ? 'снялся' : 'дисквалификация';
+          if (!confirm(nm + ': ' + label + '? Это видно всем.')) return;
+          if (await commit(label + ' ' + nm, (dd) => {
+            const x = findT(dd, t.id);
+            if (!x || x.dq.includes(id)) return false;
+            x.dq.push(id);
+            x.dqWhy = Object.assign({}, x.dqWhy, {[id]: w});
+            x.matches.forEach((m) => { if ((m.st === 'g' || m.st === 'tb') && !mWinner(m) && (m.a === id || m.b === id)) m.tech = m.a === id ? 'b' : 'a'; });
+            logTo(x, (w === 'w' ? 'Снялся с турнира: ' : 'Дисквалификация: ') + nm);
+            if (x.stage === 'playoff' || x.stage === 'done') finalize(x);
+            return true;
+          })) close();
+        }, 'primary')));
+    });
+  }
+  function listsDialog() {
+    const L = lists();
+    dialog('Списки для колёс', (body, close) => {
+      const ta = (v, rows) => { const x = h('textarea', {class: 'tr-in tr-ta', rows: rows || 8}); x.value = v; return x; };
+      const eq = ta(Object.entries(L.equip).flatMap(([hero, items]) => items.map((n) => hero + ': ' + n)).join('\n'), 12);
+      const meta = ta(L.meta.join('\n')), troops = ta(L.troops.join('\n')), spells = ta(L.spells.join('\n'));
+      body.append(h('p', {class: 'tr-small', text: 'Если в игре появится новое снаряжение или юнит, допиши его сюда, по одному в строке.'}),
+        h('label', {class: 'tr-lbl tr-block'}, 'Снаряжение (Герой: предмет)', eq), h('label', {class: 'tr-lbl tr-block'}, 'Метовые юниты для Mono-Troop', meta),
+        h('label', {class: 'tr-lbl tr-block'}, 'Все юниты (для выбора вручную)', troops), h('label', {class: 'tr-lbl tr-block'}, 'Зелья', spells),
+        h('div', {class: 'tr-row'}, btn('Сохранить', async () => {
+          const lines = (x) => x.value.split('\n').map((s) => s.trim()).filter(Boolean);
+          const equip = {};
+          lines(eq).forEach((ln) => { const i = ln.indexOf(':'); const hero = i > 0 ? ln.slice(0, i).trim() : 'Другое', item = i > 0 ? ln.slice(i + 1).trim() : ln; if (item) (equip[hero] = equip[hero] || []).push(item); });
+          if (await commit('списки для колёс', (dd) => { dd.settings.equip = equip; dd.settings.meta = lines(meta); dd.settings.troops = lines(troops); dd.settings.spells = lines(spells); return true; })) close();
+        }, 'primary'), btn('Вернуть как было', async () => {
+          if (await commit('списки по умолчанию', (dd) => { delete dd.settings.equip; delete dd.settings.meta; delete dd.settings.troops; delete dd.settings.spells; return true; })) close();
+        })));
+    }, {wide: true});
+  }
+
+  // ---------- отрисовка: шапка с этапами, подвкладки (Обзор, Группы, Бои, Сетка, Правила), в PDF они идут подряд
+  const svgEl = (markup) => { const d = document.createElement('span'); d.innerHTML = markup; return d.firstElementChild; };  // только свои значки ниже, не данные
+  const ICON = {
+    check: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg>',
+    star: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.6l1.9 4.1 4.5.5-3.4 3 1 4.4L8 11.4 4 13.6l1-4.4-3.4-3 4.5-.5z"/></svg>',
+    cup: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M19 8h26v15c0 8.3-5.8 15-13 15s-13-6.7-13-15V8z" fill="currentColor" fill-opacity=".16"/><path d="M19 13h-8v4c0 6.4 4.3 10.7 9.6 11.3M45 13h8v4c0 6.4-4.3 10.7-9.6 11.3"/><path d="M32 38v8M25 46h14l2 9H23z"/><path d="M19 56h26"/></svg>',
+  };
+  const cap = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
+  const dday = (iso) => new Date(iso).toLocaleDateString('ru-RU', {day: 'numeric', month: 'long'});
+  const printing = () => !!api.pdfMode() || !!api.print();
+  const VIEW_KEY = 'lvk-tour-view';
+  const roundShort = (size, r) => { const left = size / Math.pow(2, r - 1); return left === 2 ? 'Финал' : '1/' + (left / 2); };
+  const dkeyOf = (m) => m.st === 'g' ? 'g' + m.tour : m.st === 'tb' ? 'tb' : 'p' + m.rnd;
+  const winId = (t, m) => m.st === 'po' ? poWinner(t, m.rnd, m.pos) : (mWinner(m) ? m[mWinner(m)] : '');
+  function mStatus(t, m) {  // done | wait | late | draw | tech | tbd | bye
+    if (m.st === 'po') {
+      if (m.a === 'BYE' || m.b === 'BYE') return 'bye';
+      if (!m.a || !m.b) return 'tbd';
+      if (!m.tech && isDq(t, m.a) !== isDq(t, m.b)) return 'tech';
+    }
+    if (m.tech) return 'tech';
+    if (mWinner(m)) return 'done';
+    if ((m.games || []).length) return 'draw';
+    const iso = t.deadlines[dkeyOf(m)];
+    return iso && new Date(iso) < new Date() ? 'late' : 'wait';
+  }
+  const pending = (st) => st === 'wait' || st === 'late' || st === 'draw';
+  function leftText(iso) {
+    const ms = new Date(iso) - new Date();
+    if (ms < 0) return {cls: 'late', text: 'срок прошёл'};
+    const hrs = Math.floor(ms / 3600000);
+    if (hrs < 1) return {cls: 'soon', text: 'осталось меньше часа'};
+    if (hrs < 24) return {cls: 'soon', text: plural(hrs, 'остался', 'осталось', 'осталось') + ' ' + hrs + ' ' + plural(hrs, 'час', 'часа', 'часов')};
+    const d = Math.floor(hrs / 24);
+    return {cls: 'wait', text: plural(d, 'остался', 'осталось', 'осталось') + ' ' + d + ' ' + plural(d, 'день', 'дня', 'дней')};
+  }
+  function seedMap(t) { const out = {}; if (t.groups.length) qualifiers(t).forEach((q) => { out[q.id] = q.grp + q.place; }); return out; }
+  const gIdx = (gid) => LETTERS.indexOf(gid) % 6 + 1;
+  const gBadge = (gid, lg) => h('span', {class: 'tr-gb' + (lg ? ' tr-gb-lg' : ''), style: '--g:var(--tr-g' + gIdx(gid) + ')', title: 'Группа ' + gid}, gid);
+  const seedTag = (seed) => seed ? h('span', {class: 'tr-seed', style: '--g:var(--tr-g' + gIdx(seed[0]) + ')', title: 'Группа ' + seed[0] + ', ' + seed.slice(1) + ' место'}, seed) : null;
+  function stars(sc, team) {
+    if (team || sc.s > 3) return h('span', {class: 'tr-sc-stars'}, h('span', {class: 'tr-star-full', text: '★'}), ' ' + sc.s);
+    const el = h('span', {class: 'tr-sc-stars', role: 'img', 'aria-label': sc.s + ' ' + plural(sc.s, 'звезда', 'звезды', 'звёзд')});
+    for (let i = 0; i < 3; i++) el.appendChild(h('span', {class: i < sc.s ? 'tr-star-full' : 'tr-star-empty', text: '★'}));
+    return el;
+  }
+  const scoreEl = (t, sc) => h('span', {class: 'tr-sc'}, stars(sc, isTeam(t)), h('span', {class: 'tr-starn', 'aria-hidden': 'true', text: sc.s + '★'}), h('span', {class: 'tr-pct', text: sc.p + '%'}));
+  function stChip(st) {
+    if (st === 'late') return h('span', {class: 'tr-st tr-s-late', text: 'срок прошёл'});
+    if (st === 'draw') return h('span', {class: 'tr-st tr-s-draw', text: 'ничья, переигровка'});
+    if (st === 'tech') return h('span', {class: 'tr-st tr-s-tech', text: 'тех. победа'});
+    return null;
+  }
+  function feederText(t, m, side) {  // «победитель пары X и Y» для пустой стороны плей-офф
+    if (m.rnd === 1) return 'жеребьёвка';
+    const f = poMatch(t, m.rnd - 1, 2 * m.pos + (side === 'a' ? 0 : 1));
+    const names = [f.a, f.b].filter((x) => x && x !== 'BYE').map((id) => nameOf(t, id));
+    return names.length === 2 ? 'победитель пары ' + names[0] + ' и ' + names[1] : 'ждёт победителя';
+  }
+  const actBtn = (t, m) => btn(actLabel(m) === 'Внести переигровку' ? 'Переигровка' : actLabel(m), () => resultDialog(t, m.id), 'sm primary');
+  function stageLine(t) {  // одна строка для обложки PDF
+    if (!t) return '';
+    if (t.stage === 'setup') return 'турнир готовится';
+    if (t.stage === 'groups') return groupsComplete(t) ? 'группы сыграны' : 'идёт групповой этап';
+    if (t.stage === 'playoff') return 'плей-офф, ' + roundName(t.playoff.size, currentRound(t)).toLowerCase();
+    return 'турнир завершён';
+  }
+
+  // ---------- шапка турнира
+  function fmtChips(t) {
+    const f = fmt(t.format), eff = fmt(effFormat(t));
+    if (!f) return null;
+    const main = eff || f, out = [];
+    out.push(h('span', {class: 'tr-fmt'}, h('span', {text: (f.id === 'any' && eff ? 'Any Choice: ' : '') + main.name}), main.mod ? h('span', {text: main.mod}) : null));
+    (t.extras.locked || []).forEach((n) => out.push(h('span', {class: 'tr-tag tr-tag-lock', title: heroOf(n)}, 'без ' + n)));
+    if (t.extras.troop) out.push(h('span', {class: 'tr-tag tr-tag-troop'}, 'юнит ' + t.extras.troop));
+    if (isTeam(t) && (t.extras.teams || []).length) out.push(h('span', {class: 'tr-tag'}, 'команды 2 на 2'));
+    return h('div', {class: 'tr-fmts'}, out);
+  }
+  function stepper(t) {
+    const ko = t.layout && t.layout.kind === 'ko', champ = poChampion(t);
+    const names = ['Жеребьёвка'].concat(ko ? [] : ['Группы'], ['Плей-офф', 'Чемпион']);
+    const cur = t.stage === 'setup' ? 0 : t.stage === 'groups' ? 1 : t.stage === 'playoff' ? names.length - 2 : names.length;
+    return h('ol', {class: 'tr-stages', style: '--n:' + names.length, 'aria-label': 'Этапы турнира'}, names.map((n, i) => {
+      const last = i === names.length - 1, gold = last && t.stage === 'done';
+      const cls = gold ? 'tr-done tr-gold' : i < cur ? 'tr-done' : i === cur ? 'tr-cur' : 'tr-todo';
+      return h('li', {class: 'tr-stage ' + cls, 'aria-current': i === cur ? 'step' : null},
+        h('span', {class: 'tr-dot'}, gold ? svgEl(ICON.star) : i < cur ? svgEl(ICON.check) : null),
+        h('span', {class: 'tr-stage-n', text: n}),
+        gold && champ ? h('bdi', {class: 'tr-stage-s', text: nameOf(t, champ)}) : null);
+    }));
+  }
+  function heroTools() {
+    if (!live() || !token()) return null;
+    if (showMode()) return h('div', {class: 'tr-tools no-print'}, btn('Показать кнопки организатора', () => { lsSet(SHOW_KEY, null, 'sessionStorage'); rerender(); }, 'sm'));
+    return h('div', {class: 'tr-tools no-print'}, h('span', {class: 'tr-me', text: 'Организатор'}),
+      btn('Режим показа', () => { lsSet(SHOW_KEY, '1', 'sessionStorage'); rerender(); }, 'sm', {title: 'Спрятать кнопки, например чтобы показать клану'}),
+      btn('Обновить', () => maybeFetch(true), 'sm', {title: 'Загрузить свежие результаты турнира'}));
+  }
+  function hero(t, month) {
+    return h('header', {class: 'tr-hero'},
+      h('div', {class: 'tr-hero-top'}, h('h1', {text: t ? cap(t.title) : 'Турнир, ' + api.monthName(month).toLowerCase()}), heroTools()),
+      t ? fmtChips(t) : null, t ? stepper(t) : null);
+  }
+  const orgLink = () => live() && !token() ? h('p', {class: 'tr-orgin no-print'}, h('button', {class: 'tr-link', type: 'button', onclick: tokenDialog}, 'Вход для организатора')) : null;
+
+  // ---------- подвкладки
+  const VIEWS = {overview: 'Обзор', groups: 'Группы', matches: 'Бои', bracket: 'Сетка', rules: 'Правила'};
+  const PRINT_TITLE = {overview: 'Сейчас', groups: 'Группы', matches: 'Бои групп', bracket: 'Плей-офф', rules: 'Правила'};
+  function viewsFor(t) {
+    const v = ['overview'];
+    if (t.groups.length) v.push('groups', 'matches');
+    if (t.playoff) v.push('bracket');
+    v.push('rules');
+    return v;
+  }
+  function setView(v) { ui.view = v; lsSet(VIEW_KEY, v, 'sessionStorage'); rerender(); }
+  function nav(t, views) {
+    const late = t.matches.some((m) => (m.st === 'g' || m.st === 'tb') && mStatus(t, m) === 'late');
+    return h('div', {class: 'tr-nav no-print', role: 'tablist', 'aria-label': 'Разделы турнира', style: '--tabs:' + views.length}, views.map((v) =>
+      h('button', {class: 'tr-nav-b', role: 'tab', type: 'button', id: 'trt-' + v, 'aria-controls': 'trv-' + v, 'aria-selected': ui.view === v ? 'true' : 'false',
+        onclick: () => setView(v)}, VIEWS[v], v === 'matches' && late ? h('span', {class: 'tr-alert', title: 'есть просроченные бои'}) : null)));
+  }
+
+  // ---------- Обзор
+  function nextRow(t, m) {
+    const st = mStatus(t, m);
+    const tag = m.st === 'po' ? h('span', {class: 'tr-rl', text: roundShort(t.playoff.size, m.rnd)}) : gBadge(m.grp);
+    const side = (k) => m[k] && m[k] !== 'BYE' ? h('bdi', {class: 'tr-' + k, text: nameOf(t, m[k])}) : h('span', {class: 'tr-tbd tr-' + k, text: feederText(t, m, k)});
+    let act = null;
+    if (editableMatch(t, m) && m.a && m.b) act = actBtn(t, m);
+    else if (st === 'late' || st === 'draw') act = stChip(st);
+    return h('li', {class: st === 'late' ? 'tr-s-late' : null}, tag, side('a'), h('span', {class: 'sr', text: ' против '}), side('b'), h('span', {class: 'tr-act'}, act));
+  }
+  function nowPanel(t, st) {
+    if (t.stage === 'done') return champHero(t, st);
+    let title = '', dkey = null, list = [], foot = null;
+    if (t.stage === 'groups') {
+      if (groupsComplete(t)) {
+        return h('section', {class: 'tr-panel tr-now'}, h('div', {class: 'tr-now-top'}, h('div', null, h('h2', {text: 'Группы сыграны'}))),
+          h('p', {class: 'tr-now-f'}, 'Дальше ', h('b', {text: 'жеребьёвка плей-офф'}), '.'),
+          org() ? h('div', {class: 'tr-act', style: 'padding: 0 0 16px'}, btn('Жеребьёвка плей-офф', () => playoffDrawDialog(t), 'primary')) : null);
+      }
+      const gm = t.matches.filter((m) => m.st === 'g' || m.st === 'tb');
+      const open = gm.filter((m) => pending(mStatus(t, m)));
+      const tours = [...new Set(t.matches.filter((m) => m.st === 'g').map((m) => m.tour))].sort((a, b) => a - b);
+      const openG = open.filter((m) => m.st === 'g');
+      const onTime = openG.filter((m) => mStatus(t, m) !== 'late');  // текущий тур: первый, у которого срок ещё не прошёл
+      const cur = onTime.length ? Math.min(...onTime.map((m) => m.tour)) : openG.length ? Math.max(...openG.map((m) => m.tour)) : null;
+      if (cur) {
+        title = cur + '-й тур из ' + tours.length;
+        dkey = 'g' + cur;
+        list = open.filter((m) => m.st === 'g' && (m.tour === cur || mStatus(t, m) === 'late'));
+        list.sort((a, b) => (mStatus(t, b) === 'late') - (mStatus(t, a) === 'late') || a.tour - b.tour || a.grp.localeCompare(b.grp));
+        const nxt = tours.find((k) => k > cur);
+        foot = nxt ? ['Дальше ', h('b', {text: nxt + '-й тур'}), t.deadlines['g' + nxt] ? ' до ' + dday(t.deadlines['g' + nxt]) : '', ', потом плей-офф.'] : ['Это последний тур, потом ', h('b', {text: 'плей-офф'}), '.'];
+      } else {
+        title = 'Переигровка за место';
+        dkey = 'tb';
+        list = open;
+      }
+    } else if (t.stage === 'playoff') {
+      const r = currentRound(t), R = poRounds(t), size = t.playoff.size;
+      title = roundName(size, r);
+      dkey = 'p' + r;
+      for (let rr = r; rr <= Math.min(R, r + 1); rr++) for (let i = 0; i < size / Math.pow(2, rr); i++) {
+        const m = poMatch(t, rr, i), s = mStatus(t, m);
+        if (pending(s) || (s === 'tbd' && rr === r + 1 && (m.a || m.b) && m.a !== 'BYE' && m.b !== 'BYE')) list.push(m);
+      }
+    }
+    const iso = dkey && t.deadlines[dkey];
+    if (printing() && !iso) return null;  // в PDF «Сейчас» нужен только ради срока: этап и так виден в шапке
+    const lt = iso ? leftText(iso) : null;
+    const dlBlock = iso ? h('div', {class: 'tr-due' + (lt.cls === 'late' ? ' tr-s-late' : '')}, h('span', {class: 'tr-due-k', text: lt.cls === 'late' ? 'Срок был' : 'Срок'}),
+      h('span', {class: 'tr-due-v', text: dl(iso)}), h('span', {class: 'tr-st tr-s-' + lt.cls, text: lt.text}),
+      org() ? btn('Изменить срок', () => deadlineDialog(t, dkey), 'sm tr-act') : null)
+      : org() ? h('div', {class: 'tr-due tr-act'}, btn('Назначить срок', () => deadlineDialog(t, dkey), 'sm')) : null;
+    return h('section', {class: 'tr-panel tr-now'},
+      h('div', {class: 'tr-now-top'}, h('div', null, h('h2', {text: title})), dlBlock),
+      list.length ? h('ul', {class: 'tr-next'}, list.map((m) => nextRow(t, m))) : null,
+      foot ? h('p', {class: 'tr-now-f'}, foot) : null);
+  }
+  function champHero(t, st) {
+    const c = poChampion(t) || t.champion;
+    const f = poMatch(t, poRounds(t), 0), fin = f.a === c ? f.b : f.a;
+    const streak = Number((st || {})[t.id] || 1);
+    return h('section', {class: 'tr-champ'},
+      svgEl(ICON.cup.replace('<svg ', '<svg class="tr-champ-cup" ')),
+      h('div', {style: 'min-width:0'}, h('span', {class: 'tr-champ-k', text: 'Чемпион турнира'}), h('bdi', {class: 'tr-champ-n', text: nameOf(t, c)}),
+        h('p', {class: 'tr-champ-s'}, fin && fin !== 'BYE' ? h('span', null, 'В финале победил ', h('bdi', {text: nameOf(t, fin)})) : null,
+          streak >= 2 ? h('span', {class: 'tr-streak', text: streak + ' ' + plural(streak, 'победа', 'победы', 'побед') + ' подряд, приз 50$'}) : null)));
+  }
+  function manage(t) {
+    if (!org()) return null;
+    const acts = [];
+    if (t.stage !== 'setup' && t.stage !== 'done') acts.push(btn('Участник выбывает', () => dqDialog(t), 'sm', {title: 'Снялся сам или дисквалификация'}));
+    if (t.stage === 'playoff' && t.layout.kind !== 'ko' && !t.matches.some((m) => m.st === 'po' && ((m.games || []).length || m.tech)))
+      acts.push(btn('Отменить жеребьёвку плей-офф', () => { if (confirm('Отменить жеребьёвку плей-офф? Результаты групп останутся.')) commit('отмена жеребьёвки плей-офф', (dd) => { const x = findT(dd, t.id); if (!x || x.stage !== 'playoff') return false; x.playoff = null; x.stage = 'groups'; logTo(x, 'Жеребьёвка плей-офф отменена'); return true; }); }, 'sm'));
+    if (t.stage === 'groups' && !t.matches.some((m) => (m.games || []).length || m.tech))
+      acts.push(btn('Переиграть жеребьёвку групп', () => { if (confirm('Удалить группы и провести жеребьёвку заново?')) commit('отмена жеребьёвки групп', (dd) => { const x = findT(dd, t.id); if (!x || x.stage !== 'groups') return false; x.groups = []; x.matches = []; x.stage = 'setup'; logTo(x, 'Жеребьёвка групп отменена'); return true; }); }, 'sm'));
+    acts.push(btn('Списки для колёс', listsDialog, 'sm'));
+    if (t.stage === 'done') acts.push(btn('Новый турнир в этом месяце', () => createTour(t.month), 'sm'));
+    acts.push(btn('Удалить турнир', () => { const v = prompt('Турнир удалится вместе со всеми результатами. Напиши УДАЛИТЬ, чтобы подтвердить.'); if (v && v.trim().toUpperCase() === 'УДАЛИТЬ') commit('удалён турнир', (dd) => { dd.tournaments = dd.tournaments.filter((x) => x.id !== t.id); return true; }); }, 'sm danger'));
+    const log = (t.log || []).slice(-40).reverse();
+    return h('details', {class: 'tr-panel tr-manage no-print'}, h('summary', {text: 'Управление турниром и журнал'}),
+      h('div', {class: 'tr-row'}, acts),
+      log.length ? h('ol', null, log.map((x) => h('li', {text: dl(x.t) + '. ' + x.x}))) : null);
+  }
+
+  // ---------- Группы
+  function groupCard(t, g) {
+    const info = groupInfo(t, g), one = t.groups.length === 1;
+    const showPl = !info.done;
+    const head = ['', 'Участник', showPl ? 'Игры' : null, 'Победы', '★', '%'].filter((x) => x !== null);
+    let place = 0;
+    const body = info.rows.map((r) => {
+      const q = info.complete && !r.dq && place < 2;
+      if (!r.dq) place++;
+      return h('tr', {class: (q ? 'tr-q' : '') + (r.dq ? ' tr-dq' : '')},
+        h('td', {class: 'tr-pos'}, r.dq || !info.played ? null : h('span', {class: 'tr-medal' + (place <= 2 ? ' tr-m' + place : ''), text: place})),
+        h('td', {class: 'tr-nm'}, h('bdi', {text: r.name}), r.dq ? h('span', {class: 'tr-st tr-s-out', text: outWhy(t, r.id)}) : null),
+        showPl ? h('td', {text: r.pl}) : null, h('td', {class: 'tr-w', text: r.w}), h('td', {text: r.s}), h('td', {text: r.p}));
+    });
+    const notes = [];
+    const tbMs = t.matches.filter((m) => m.st === 'tb' && m.grp === g.id);
+    if (tbMs.length && info.complete) {
+      const ids = [...new Set(tbMs.flatMap((m) => [m.a, m.b]))];
+      const rows = info.rows.filter((r) => ids.includes(r.id));
+      notes.push(h('div', {class: 'tr-note'}, h('span', null, h('b', {text: 'Места решила переигровка: '}),
+        rows.map((r, i) => [i ? ', ' : '', h('bdi', {text: r.name}), ' ' + r.tb + ' ' + plural(r.tb, 'победа', 'победы', 'побед')]), '.')));
+    } else if (info.tbOpen) {
+      const ids = [...new Set(tbMs.filter((m) => !mWinner(m)).flatMap((m) => [m.a, m.b]))];
+      notes.push(h('div', {class: 'tr-note'}, h('span', null, h('b', {text: 'Переигровка за место: '}), ids.map((id, i) => [i ? ' и ' : '', h('bdi', {text: nameOf(t, id)})]), '.')));
+    } else if (info.need.length) {
+      notes.push(h('div', {class: 'tr-note'}, h('span', null, h('b', {text: 'Равенство: '}),
+        info.need.map((ids, k) => [k ? '; ' : '', ids.map((id, i) => [i ? ' и ' : '', h('bdi', {text: nameOf(t, id)})])]), '. Нужна переигровка.'),
+        org() && t.stage === 'groups' ? btn('Назначить переигровку', () => commit('переигровка в группе ' + g.id, (dd) => {
+          const x = findT(dd, t.id), xg = x && x.groups.find((y) => y.id === g.id);
+          if (!xg) return false;
+          const ni = groupInfo(x, xg);
+          if (!ni.need.length || ni.tbOpen) return false;
+          ni.need.forEach((ids) => addTiebreak(x, xg, ids));
+          logTo(x, 'Группа ' + g.id + ': переигровка для ' + ni.need.map((ids) => ids.map((id) => nameOf(x, id)).join(' и ')).join('; '));
+          return true;
+        }), 'sm tr-act') : null));
+    }
+    return h('section', {class: 'tr-panel tr-gc', 'aria-label': 'Группа ' + g.id},
+      h('div', {class: 'tr-gc-h'}, gBadge(g.id, true), h('h3', {text: one ? 'Группа' : 'Группа ' + g.id})),
+      h('table', {class: 'tr-gt'}, h('thead', null, h('tr', null, head.map((x, i) => h('th', {class: i === 0 ? 'tr-pos' : i === 1 ? 'tr-nm' : null, text: x, title: x === '★' ? 'звёзды' : x === '%' ? 'процент разрушения' : null})))),
+        h('tbody', null, body)),
+      notes);
+  }
+  function viewGroups(t) {
+    const anyDone = t.groups.some((g) => groupInfo(t, g).complete);
+    return [h('div', {class: 'tr-groups'}, t.groups.map((g) => groupCard(t, g))),
+      anyDone ? h('div', {class: 'tr-legend'}, h('span', null, h('i'), t.groups.length === 1 ? 'выход в финал' : 'выход в плей-офф')) : null];
+  }
+
+  // ---------- карточка боя (вид «Бои» и окно подробностей)
+  function matchCard(t, m, opts) {
+    opts = opts || {};
+    const st = mStatus(t, m), w = winId(t, m), decided = !!w && w !== 'BYE';
+    const last = (m.games || [])[(m.games || []).length - 1];
+    const rows = ['a', 'b'].map((k) => {
+      const id = m[k];
+      if (!id || id === 'BYE') return h('div', {class: 'tr-p'}, h('span', {class: 'tr-tbd', text: id === 'BYE' ? 'без пары' : feederText(t, m, k)}));
+      let right = null;
+      if (st === 'done') right = scoreEl(t, mScore(t, m, k));
+      else if (st === 'draw' && last) right = scoreEl(t, sideNum(last[k]));
+      else if (st === 'tech' && w !== id) right = h('span', {class: 'tr-tbd', text: isDq(t, id) ? outWhy(t, id) : 'не пришёл'});
+      const ban = m.bans && m.bans[k] ? h('span', {class: 'tr-p-ban', text: 'нельзя: ' + m.bans[k]}) : null;
+      return h('div', {class: 'tr-p' + (decided ? (w === id ? ' tr-win' : ' tr-lose') : '')}, h('bdi', {class: 'tr-p-n', text: nameOf(t, id)}), right, ban);
+    });
+    const tag = opts.notag ? null : m.st === 'po' ? h('span', {class: 'tr-rl', text: roundShort(t.playoff.size, m.rnd)}) : gBadge(m.grp);
+    const foot = [stChip(st)];
+    if (st === 'done' && (m.games || []).length > 1) foot.push(h('span', {text: 'после ' + ((m.games.length - 1) === 1 ? 'переигровки' : (m.games.length - 1) + ' переигровок')}));
+    if (opts.deadline && pending(st) && t.deadlines[dkeyOf(m)]) foot.push(h('span', {text: (st === 'late' ? 'срок был ' : 'до ') + dl(t.deadlines[dkeyOf(m)])}));
+    const ed = !opts.noact && editableMatch(t, m);
+    if (ed && !pending(st)) foot.push(h('button', {class: 'tr-link tr-act', type: 'button', onclick: () => resultDialog(t, m.id)}, 'Изменить'));
+    const f = foot.filter(Boolean);
+    return h('article', {class: 'tr-mc tr-s-' + st + (tag ? '' : ' tr-notag')}, tag, h('div', {class: 'tr-mc-rows'}, rows),
+      ed && pending(st) ? h('span', {class: 'tr-act tr-mc-act'}, actBtn(t, m)) : null,
+      f.length ? h('div', {class: 'tr-mc-f'}, f) : null);
+  }
+
+  // ---------- Бои (групповой этап)
+  function viewMatches(t) {
+    const gm = t.matches.filter((m) => m.st === 'g' || m.st === 'tb');
+    const secs = [];
+    [...new Set(gm.filter((m) => m.st === 'g').map((m) => m.tour))].sort((a, b) => a - b).forEach((k) => secs.push({title: k + '-й тур', key: 'g' + k, ms: gm.filter((m) => m.st === 'g' && m.tour === k)}));
+    [...new Set(gm.filter((m) => m.st === 'tb').map((m) => m.tbr || 1))].sort((a, b) => a - b).forEach((k, i) => secs.push({title: 'Переигровка за место' + (i ? ', ' + (i + 1) + '-я' : ''), key: 'tb', ms: gm.filter((m) => m.st === 'tb' && (m.tbr || 1) === k)}));
+    const stOf = (m) => mStatus(t, m);
+    const nWait = gm.filter((m) => pending(stOf(m))).length, nDone = gm.length - nWait;
+    const filt = printing() || !(nWait && nDone) ? 'all' : ui.filter || 'all';
+    const keep = (m) => filt === 'all' || (filt === 'wait' ? pending(stOf(m)) : !pending(stOf(m)));
+    const filter = !printing() && nWait && nDone ? h('div', {class: 'tr-filter no-print', role: 'group', 'aria-label': 'Показать бои'},
+      [['all', 'Все', gm.length], ['wait', 'Ждут', nWait], ['done', 'Сыграны', nDone]].map(([k, label, n]) =>
+        h('button', {class: 'tr-chipbtn', type: 'button', 'aria-pressed': filt === k ? 'true' : 'false', onclick: () => { ui.filter = k; rerender(); }}, label, h('span', {class: 'tr-n', text: n})))) : null;
+    return [filter, secs.map((s) => {
+      const ms = s.ms.filter(keep);
+      if (!ms.length) return null;
+      const open = s.ms.some((m) => pending(stOf(m))), iso = t.deadlines[s.key];
+      let when = null;
+      if (open && iso) { const lt = leftText(iso); when = h('span', {class: 'tr-when' + (lt.cls !== 'wait' ? ' tr-s-' + lt.cls : ''), text: (lt.cls === 'late' ? 'срок был ' : 'до ') + dl(iso) + ', ' + lt.text}); }
+      const editDl = org() && open && t.stage === 'groups' ? btn(iso ? 'Изменить срок' : 'Назначить срок', () => deadlineDialog(t, s.key), 'sm tr-act') : null;
+      return h('section', {class: 'tr-sec'}, h('div', {class: 'tr-sec-h'}, h('h3', {text: s.title}), when, editDl),
+        h('div', {class: 'tr-cards'}, ms.map((m) => matchCard(t, m))));
+    })];
+  }
+
+  // ---------- Сетка
+  function bracketCard(t, m, ctx) {
+    const st = mStatus(t, m), w = winId(t, m), decided = !!w && w !== 'BYE' && st !== 'bye';
+    const last = (m.games || [])[(m.games || []).length - 1];
+    const row = (id, right, extra) => {
+      const seed = ctx.seeds[id];
+      return h('div', {class: 'tr-bc-p' + (seed ? '' : ' tr-noseed') + (extra || ''), 'data-id': id}, seed ? seedTag(seed) : null, h('bdi', {text: nameOf(t, id)}), right);
+    };
+    if (st === 'bye') {  // пара без соперника: одна строка, дальше пунктир
+      const id = m.a === 'BYE' ? m.b : m.a;
+      return h('div', {class: 'tr-bc tr-bye'}, id ? row(id, h('span', {class: 'tr-tbd', text: 'без пары'})) : h('div', {class: 'tr-bc-p tr-noseed'}, h('span', {class: 'tr-tbd', text: m.rnd === 1 ? 'жеребьёвка' : 'ждёт победителя'})));
+    }
+    const rows = ['a', 'b'].map((k) => {
+      const id = m[k];
+      if (!id) return h('div', {class: 'tr-bc-p tr-noseed'}, h('span', {class: 'tr-tbd', text: m.rnd === 1 ? 'жеребьёвка' : 'ждёт победителя'}));
+      let right = null;
+      if (st === 'done') right = scoreEl(t, mScore(t, m, k));
+      else if (st === 'draw' && last) right = scoreEl(t, sideNum(last[k]));
+      else if (st === 'tech') right = h('span', {class: 'tr-tbd', text: w === id ? 'тех. победа' : isDq(t, id) ? outWhy(t, id) : 'неявка'});
+      return row(id, right, (decided ? (w === id ? ' tr-win' : ' tr-lose') : '') + (ctx.done && id === ctx.champ ? ' tr-is-champ' : ''));
+    });
+    const ed = editableMatch(t, m), foot = [];
+    if (st === 'late') foot.push(h('span', {class: 'tr-st tr-s-late', text: 'срок прошёл'}));
+    if (st === 'draw') foot.push(h('span', {class: 'tr-st tr-s-draw', text: 'ничья, переигровка'}));
+    if (ed && !pending(st)) foot.push(h('button', {class: 'tr-link tr-act', type: 'button', onclick: () => resultDialog(t, m.id)}, 'Изменить'));
+    return h('div', {class: 'tr-bc tr-s-' + st},
+      h('button', {class: 'tr-bc-main', type: 'button', onclick: () => detailsDialog(t, m)}, h('span', {class: 'sr', text: roundName(t.playoff.size, m.rnd) + ', подробности боя: '}), rows),
+      ed && pending(st) ? h('span', {class: 'tr-act tr-bc-act'}, actBtn(t, m)) : null,
+      foot.length ? h('div', {class: 'tr-bc-f'}, foot) : null);
+  }
+  function cupEl(t) {
+    const c = poChampion(t);
+    return h('div', {class: 'tr-cup' + (c ? ' tr-won' : '')}, svgEl(ICON.cup), h('b', {text: c ? 'Чемпион' : 'Чемпион пока неизвестен'}), c ? h('bdi', {text: nameOf(t, c)}) : null);
+  }
+  function bracketGrid(t, from) {
+    const P = t.playoff, R = poRounds(t), size = P.size, champ = poChampion(t), done = t.stage === 'done';
+    const ctx = {seeds: seedMap(t), champ, done};
+    const cols = R - from + 1, units = size / Math.pow(2, from);
+    const br = h('div', {class: 'tr-br' + (size >= 32 ? ' tr-s32' : size >= 16 ? ' tr-s16' : ''), style: '--cols:' + cols});
+    for (let r = from; r <= R; r++) {
+      const iso = t.deadlines['p' + r], n = size / Math.pow(2, r);
+      const open = Array.from({length: n}, (_, i) => mStatus(t, poMatch(t, r, i))).some(pending);
+      let meta = null;
+      if (iso && open) { const lt = leftText(iso); meta = h('span', {class: lt.cls === 'late' ? 'tr-s-late' : null, text: (lt.cls === 'late' ? 'срок был ' : 'до ') + dday(iso)}); }
+      const editDl = org() && open && t.stage !== 'done' ? h('button', {class: 'tr-link tr-act', type: 'button', onclick: () => deadlineDialog(t, 'p' + r)}, iso ? 'изменить срок' : 'назначить срок') : null;
+      br.append(h('div', {class: 'tr-br-h', style: 'grid-column:' + (r - from + 1)}, h('b', {text: roundName(size, r)}), meta, editDl));
+    }
+    br.append(h('div', {class: 'tr-br-h', style: 'grid-column:' + (cols + 1)}, h('b', {text: 'Чемпион'})));
+    for (let r = from; r <= R; r++) {
+      const n = size / Math.pow(2, r), span = Math.pow(2, r - from);
+      for (let i = 0; i < n; i++) {
+        const m = poMatch(t, r, i), w = poWinner(t, r, i), cls = ['tr-br-s', 'tr-out', r < R ? (i % 2 ? 'tr-bot' : 'tr-top') : 'tr-end'];
+        if (w && w !== 'BYE') cls.push(done && w === champ ? 'tr-gold' : 'tr-on');
+        if (m.a === 'BYE' || m.b === 'BYE') cls.push('tr-bye');
+        if (r > from) {
+          cls.push('tr-join');
+          const fa = poWinner(t, r - 1, 2 * i), fb = poWinner(t, r - 1, 2 * i + 1);
+          if (done && (m.a === champ || m.b === champ)) cls.push('tr-join-gold');
+          else if ((fa && fa !== 'BYE') || (fb && fb !== 'BYE')) cls.push('tr-join-on');
+        }
+        br.append(h('div', {class: cls.join(' '), style: 'grid-column:' + (r - from + 1) + ';grid-row:' + (2 + i * span) + ' / span ' + span}, bracketCard(t, m, ctx)));
+      }
+    }
+    br.append(h('div', {class: 'tr-br-s', style: 'grid-column:' + (cols + 1) + ';grid-row:2 / span ' + units}, cupEl(t)));
+    // наведение на игрока подсвечивает его путь по сетке
+    br.addEventListener('mouseover', (e) => { const p = e.target.closest('[data-id]'); br.querySelectorAll('.tr-hl').forEach((x) => x.classList.remove('tr-hl')); if (p) br.querySelectorAll('[data-id="' + CSS.escape(p.dataset.id) + '"]').forEach((x) => x.classList.add('tr-hl')); });
+    br.addEventListener('mouseleave', () => br.querySelectorAll('.tr-hl').forEach((x) => x.classList.remove('tr-hl')));
+    return br;
+  }
+  const PHONE = window.matchMedia ? window.matchMedia('(max-width: 760px)') : null;
+  const phone = () => !printing() && !!(PHONE && PHONE.matches);
+  if (PHONE && PHONE.addEventListener) PHONE.addEventListener('change', () => { if (api.isActive()) rerender(); });
+  function viewBracket(t) {
+    const R = poRounds(t), size = t.playoff.size;
+    const def = t.stage === 'done' ? 1 : Math.max(1, Math.min(currentRound(t), R));
+    const from = phone() ? Math.min(R, ui.from || def) : 1;
+    const sw = R > 1 && phone() ? h('div', {class: 'tr-rsw no-print', role: 'group', 'aria-label': 'С какого раунда показать'}, Array.from({length: R}, (_, k) => k + 1).map((r) =>
+      h('button', {class: 'tr-chipbtn', type: 'button', 'aria-pressed': r === from ? 'true' : 'false', onclick: () => { ui.from = r; rerender(); }},
+        roundShort(size, r) === 'Финал' ? 'Финал' : roundShort(size, r) === '1/2' ? 'Полуфинал' : roundShort(size, r) + ' финала'))) : null;
+    return [sw, h('div', {class: 'tr-brw'}, bracketGrid(t, from))];
+  }
+  function detailsDialog(t, m) {
+    dialog(roundName(t.playoff.size, m.rnd), (body) => { body.append(matchCard(t, m, {deadline: true, notag: true, noact: true})); });
+  }
+  function deadlineDialog(t, key) {
+    const label = key === 'tb' ? 'переигровка за место' : key[0] === 'g' ? key.slice(1) + '-й тур' : roundName(t.playoff.size, Number(key.slice(1)));
+    const iso = t.deadlines[key];
+    dialog('Срок: ' + label, (body, close) => {
+      const inp = h('input', {type: 'datetime-local', class: 'tr-in', 'aria-label': 'срок'});
+      if (iso) { const d = new Date(iso); inp.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
+      put(body, h('p', {class: 'tr-small', text: 'До какого времени нужно сыграть бои. Время по часам этого устройства, всем покажется в их времени.'}), inp,
+        h('div', {class: 'tr-row'}, btn('Сохранить', async () => {
+          if (!inp.value) { inp.focus(); return; }
+          const v = new Date(inp.value).toISOString();
+          if (await commit('срок: ' + label, (dd) => { const x = findT(dd, t.id); if (!x) return false; x.deadlines[key] = v; logTo(x, 'Срок, ' + label + ': ' + dl(v)); return true; })) close();
+        }, 'primary'), iso ? btn('Убрать срок', async () => {
+          if (await commit('срок убран: ' + label, (dd) => { const x = findT(dd, t.id); if (!x) return false; delete x.deadlines[key]; return true; })) close();
+        }) : null));
+      setTimeout(() => inp.focus(), 50);
+    });
+  }
+
+  // ---------- Правила
+  const li = (...kids) => h('li', null, kids);
+  function viewRules(t) {
+    const f = fmt(t.format), eff = fmt(effFormat(t)) || f, L = t.layout || {}, groups = L.kind === 'groups', one = groups && L.sizes.length === 1;
+    const out = [];
+    if (f) {
+      out.push(h('h3', {text: 'Формат: ' + (f.id === 'any' && eff !== f ? 'Any Choice, ' : '') + eff.name}), h('p', null, eff.text, eff.mod ? [' Модификатор ', h('b', {text: eff.mod}), '.'] : null));
+      if ((t.extras.locked || []).length) out.push(h('p', null, h('b', {text: 'Заблокировано на весь турнир: '}), t.extras.locked.map((n) => n + ' (' + heroOf(n) + ')').join(', '), '.'));
+      if (t.extras.troop) out.push(h('p', null, h('b', {text: 'Юнит турнира: '}), t.extras.troop, '.'));
+      if (isTeam(t) && (t.extras.teams || []).length) out.push(h('p', null, h('b', {text: 'Команды: '}), t.extras.teams.map((tm) => tm.map((pid) => pname(t, pid)).join(' и ')).join('; '), '.'));
+    }
+    out.push(h('h3', {text: 'Бой'}), h('ul', null,
+      li('Все бои в режиме ', h('b', {text: 'Friendly Challenge'}), ', до трёх минут на подготовку.'),
+      li('Оба атакуют базы друг друга. Побеждает тот, у кого ', h('b', {text: 'больше звёзд'}), ', при равных звёздах ', h('b', {text: 'больше %'}), '. Если и % равны, ', h('b', {text: 'переигровка'}), '.'),
+      isTeam(t) ? li('Team Work: каждый в команде атакует одну базу соперников, звёзды и % двух атак складываются.') : null));
+    if (groups) out.push(h('h3', {text: one ? 'Группа' : 'Группы'}), h('ul', null,
+      li('Каждый играет с каждым ', h('b', {text: 'один раз'}), '.'),
+      li(h('b', {text: 'Двое лучших'}), one ? ' выходят в финал.' : ' проходят в плей-офф, остальные выбывают.'),
+      li('Места: больше побед, потом сумма звёзд, потом сумма %. Если всё равно, ', h('b', {text: 'переигровка 1 на 1'}), '.')));
+    if (!one && L.kind) out.push(h('h3', {text: 'Плей-офф'}), h('ul', null,
+      li('Пары тянет ', h('b', {text: 'колесо'}), groups && L.sizes.length > 1 ? ', игроки из одной группы в первом раунде не встречаются.' : '.'),
+      li('Бой ', h('b', {text: 'до одной победы'}), '.'),
+      L.byes ? li(L.kind === 'ko' ? 'Кто без пары в первом раунде и сразу проходит дальше, решает колесо.' : cap(byeText(L)) + ' (между группами сравниваем долю побед, средние звёзды и средний %).') : null));
+    out.push(h('h3', {text: 'Сроки и неявка'}), h('ul', null,
+      li('Сроки атак пишут в чате клана, они видны в «Обзоре» и у каждого тура.'),
+      li('Не пришёл: по согласию соперника новое время, иначе ', h('b', {text: 'техническое поражение'}), ' (сопернику 3★ и 100%).'),
+      li('Нарушение правил: ', h('b', {text: 'дисквалификация'}), ', оставшиеся бои засчитываются соперникам.')));
+    out.push(h('h3', {text: 'Призы'}), h('ul', null,
+      li('Золотые пропуски, ивент-пассы и доллары.'),
+      li(h('b', {text: 'Две победы подряд'}), ': 50$ на карту.')));
+    const blocks = [];  // каждый заголовок со своим текстом в одном блоке, чтобы блоки не рвались между колонками
+    out.forEach((el) => { if (el && el.tagName === 'H3') blocks.push(h('section', {class: 'tr-rule'})); if (el) blocks[blocks.length - 1].appendChild(el); });
+    return [h('div', {class: 'tr-rules'}, blocks), orgLink()];
+  }
+
+  // ---------- подготовка: мастер организатора (4 шага), зрителю только кто играет
+  function formatLine(t) {  // формат в мастере: название крупно уже в шапке, здесь что он значит и что выпало на колёсах
+    const f = fmt(t.format), eff = fmt(effFormat(t)) || f;
+    if (!f) return null;
+    const bits = [];
+    if ((t.extras.locked || []).length) bits.push(h('div', {class: 'tr-chips'}, h('span', {class: 'tr-small', text: 'Заблокировано на весь турнир:'}), t.extras.locked.map((n) => chip(n + ', ' + heroOf(n), 'bad'))));
+    if (t.extras.troop) bits.push(h('div', {class: 'tr-chips'}, h('span', {class: 'tr-small', text: 'Юнит турнира:'}), chip(t.extras.troop, 'gold')));
+    if (isTeam(t) && (t.extras.teams || []).length) bits.push(h('div', {class: 'tr-chips'}, h('span', {class: 'tr-small', text: 'Команды:'}), t.extras.teams.map((tm, i) => chip((i + 1) + '. ' + tm.map((pid) => pname(t, pid)).join(' + '), 'neutral'))));
+    return h('div', {class: 'tr-fline'}, h('p', null, h('b', {text: (f.id === 'any' && eff !== f ? 'Any Choice: ' : '') + eff.name + (eff.mod ? ', ' + eff.mod : '')}), '. ' + eff.text), bits);
+  }
+  function roster() {
+    const seen = new Set(), out = [];
+    T('ranked').forEach((r) => { if (r && r.tag && r.name && !seen.has(r.tag)) { seen.add(r.tag); out.push({id: r.tag, name: r.name}); } });
+    return out.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  }
+  function playersEditor(t) {
+    if (!ui.sel || ui.selFor !== t.id) { ui.sel = new Set(t.players.map((p) => p.id)); ui.extra = t.players.filter((p) => String(p.id).startsWith('x')).map((p) => Object.assign({}, p)); ui.selFor = t.id; }
+    const all = roster().concat(ui.extra.filter((x) => !roster().some((r) => r.id === x.id)));
+    const count = h('b', {text: ui.sel.size});
+    const list = h('div', {class: 'tr-checks'}, all.map((p) => {
+      const c = h('input', {type: 'checkbox'});
+      c.checked = ui.sel.has(p.id);
+      c.addEventListener('change', () => { if (c.checked) ui.sel.add(p.id); else ui.sel.delete(p.id); count.textContent = ui.sel.size; });
+      return h('label', {class: 'tr-check'}, c, ' ', h('bdi', {text: p.name}));
+    }));
+    const add = h('input', {class: 'tr-in', placeholder: 'ник игрока не из списка'});
+    return h('div', {class: 'tr-edit'}, h('p', {class: 'tr-small'}, 'Отметь, кто играет. Выбрано: ', count), list,
+      h('div', {class: 'tr-row'}, add, btn('Добавить', () => { const n = add.value.trim(); if (!n) return; const id = 'x' + Date.now().toString(36); ui.extra.push({id, name: n}); ui.sel.add(id); rerender(); }, 'sm')),
+      h('div', {class: 'tr-row'}, btn('Сохранить участников', async () => {
+        const players = all.filter((p) => ui.sel.has(p.id)).map((p) => ({id: p.id, name: p.name}));
+        if (players.length < 2) { toast('Нужно хотя бы 2 участника.', 'err'); return; }
+        if (players.length > MAX_PLAYERS) { toast('Больше ' + MAX_PLAYERS + ' участников не поместится в сетку.', 'err'); return; }
+        const ok = await commit('участники (' + players.length + ')', (dd) => { const x = findT(dd, t.id); if (!x || x.stage !== 'setup') return false; x.players = players; resetSetupAfter(x, 'players'); logTo(x, 'Участники: ' + players.map((p) => p.name).join(', ')); return true; });
+        if (ok) { ui.editPlayers = false; ui.sel = null; rerender(); }
+      }, 'primary'), t.players.length ? btn('Отмена', () => { ui.editPlayers = false; ui.sel = null; rerender(); }) : null));
+  }
+  function step(n, title, state, body) {
+    return h('section', {class: 'tr-step ' + state}, h('div', {class: 'tr-step-h'}, h('h3', null, h('span', {class: 'tr-step-n', text: state === 'ok' ? '✓' : n}), title)), body);
+  }
+  function setupView(t) {
+    if (!org()) {
+      return [h('section', {class: 'tr-panel tr-ready'}, h('h2', {text: 'Турнир готовится'}),
+        t.players.length ? [h('p', {class: 'tr-small', text: 'Играют ' + t.players.length + ' ' + plural(t.players.length, 'участник', 'участника', 'участников') + ':'}),
+          h('ul', {class: 'tr-ready-list'}, t.players.map((p) => h('li', null, h('bdi', {text: p.name}))))] : h('p', {class: 'tr-small', text: 'Участников пока выбирают.'})), orgLink()];
+    }
+    const hasP = t.players.length >= 2, fReady = formatReady(t), f = fmt(t.format), eff = fmt(effFormat(t));
+    const s1 = step(1, 'Участники', hasP && !ui.editPlayers ? 'ok' : 'cur',
+      ui.editPlayers || !hasP ? playersEditor(t) : h('div', null, h('p', null, h('b', {text: t.players.length + ' ' + plural(t.players.length, 'игрок', 'игрока', 'игроков')}), ': ' + t.players.map((p) => p.name).join(', ')),
+        btn('Изменить', () => { ui.editPlayers = true; ui.sel = null; rerender(); }, 'sm')));
+    const fb = [];
+    if (hasP) {
+      if (f) fb.push(formatLine(t));
+      const row = [btn(f ? 'Крутить колесо форматов заново' : 'Крутить колесо форматов', () => formatDialog(t), f ? 'sm' : 'primary'), btn('Какие форматы на колесе', () => excludeDialog(t), 'sm')];
+      if (t.format === 'any') row.push(btn(t.formatPick ? 'Any Choice: поменять выбор' : 'Any Choice: какой формат выбрали', () => anyDialog(t), t.formatPick ? 'sm' : 'primary'));
+      if (eff && eff.extra === 'equip') row.push(btn((t.extras.locked || []).length ? 'Снаряжение: крутить заново' : 'Колесо снаряжения', () => equipDialog(t), (t.extras.locked || []).length ? 'sm' : 'primary'));
+      if (eff && eff.extra === 'troop') row.push(btn(t.extras.troop ? 'Юнит: выбрать заново' : 'Колесо юнитов', () => troopDialog(t), t.extras.troop ? 'sm' : 'primary'));
+      if (eff && eff.extra === 'teams') row.push(btn((t.extras.teams || []).length ? 'Команды: заново' : 'Колесо команд 2 на 2', () => teamsDialog(t), (t.extras.teams || []).length ? 'sm' : 'primary'));
+      fb.push(h('div', {class: 'tr-row'}, row));
+      if (eff && eff.extra === 'teams' && t.players.length % 2) fb.push(h('p', {class: 'tr-err', text: 'Для Team Work нужно чётное число участников, сейчас ' + t.players.length + '. Добавь или убери одного в шаге 1.'}));
+    }
+    const s2 = step(2, 'Формат турнира', !hasP ? 'off' : fReady ? 'ok' : 'cur', hasP ? fb : h('p', {class: 'tr-small', text: 'Сначала участники.'}));
+    const n = entrantCount(t), opts = fReady ? layoutOptions(n) : [];
+    const s3body = !fReady ? h('p', {class: 'tr-small', text: 'Сначала формат.'}) : h('div', {class: 'tr-layouts'}, opts.map((o) => {
+      const sel = t.layout && t.layout.kind === o.kind && t.layout.sizes.join() === o.sizes.join();
+      const keep = {kind: o.kind, sizes: o.sizes, adv: o.adv, size: o.size, byes: o.byes, games: o.games, po: o.po};
+      return h('button', {type: 'button', class: 'tr-lo' + (sel ? ' sel' : ''), 'aria-pressed': sel ? 'true' : 'false', onclick: () => commit('схема: ' + layoutLabel(o), (dd) => { const x = findT(dd, t.id); if (!x || x.stage !== 'setup' || entrantCount(x) !== n) return false; x.layout = keep; x.groups = []; x.matches = []; x.playoff = null; x.entrants = buildEntrants(x); logTo(x, 'Схема: ' + layoutLabel(o)); return true; })},
+        h('b', null, layoutLabel(o), o.rec ? chip('рекомендую', 'good') : null), h('span', {text: layoutDesc(o)}));
+    }));
+    const s3 = step(3, 'Схема турнира' + (fReady ? ': ' + n + ' ' + (isTeam(t) ? plural(n, 'команда', 'команды', 'команд') : plural(n, 'участник', 'участника', 'участников')) : ''), !fReady ? 'off' : t.layout ? 'ok' : 'cur', s3body);
+    const s4 = step(4, 'Жеребьёвка', t.layout && fReady ? 'cur' : 'off', t.layout && fReady
+      ? h('div', null, h('p', {class: 'tr-small', text: t.layout.kind === 'ko' ? 'Колесо расставит всех по парам плей-офф.' : 'Колесо раскидает участников по группам, как на жеребьёвке Лиги чемпионов. После этого турнир начнётся.'}),
+        h('div', {class: 'tr-row'}, btn(t.layout.kind === 'ko' ? 'Начать жеребьёвку сетки' : 'Начать жеребьёвку групп', () => t.layout.kind === 'ko' ? playoffDrawDialog(t) : groupDrawDialog(t), 'primary')))
+      : h('p', {class: 'tr-small', text: 'Сначала схема.'}));
+    return [h('div', {class: 'tr-setup'}, s1, s2, s3, s4)];
+  }
+  function render(root) {
+    ROOT = root;
+    root.classList.add('tr');
+    if (!DATA) DATA = embedded() || (live() && repo() ? null : emptyData());
+    if (api.isActive() && live()) maybeFetch(false);
+    const month = selMonth(), done = () => { if (api.afterRender) api.afterRender(); };
+    if (!DATA) { root.replaceChildren(hero(null, month), h('section', {class: 'tr-panel tr-empty', text: 'Загружаю турнир…'})); done(); return; }
+    const t = tourOf(month), st = streaks(DATA), out = [];
+    const msgs = [ERR ? h('p', {class: 'tr-err', text: ERR}) : null, NOTE ? h('p', {class: 'tr-small tr-msgline', text: NOTE}) : null];
+    if (!t) {
+      out.push(hero(null, month), msgs, h('section', {class: 'tr-panel tr-empty'}, h('p', {text: 'В этом месяце турнира пока нет.'}),
+        org() ? h('div', {class: 'tr-row'}, btn('Создать турнир на ' + api.monthName(month).toLowerCase(), () => createTour(month), 'primary')) : null), orgLink());
+      root.replaceChildren(...out.flat(Infinity).filter(Boolean));
+      done();
+      return;
+    }
+    out.push(hero(t, month), msgs);
+    if (t.stage === 'setup') out.push(setupView(t), manage(t));
+    else {
+      const views = viewsFor(t);
+      const BUILD = {overview: (x) => [nowPanel(x, st), manage(x)], groups: viewGroups, matches: viewMatches, bracket: viewBracket, rules: viewRules};
+      if (!ui.view) ui.view = lsGet(VIEW_KEY, 'sessionStorage') || 'overview';
+      if (!views.includes(ui.view)) ui.view = 'overview';
+      if (printing()) {
+        views.forEach((v) => {
+          const body = [].concat(BUILD[v](t)).flat(Infinity).filter(Boolean);
+          if (body.length) out.push(h('section', {class: 'tr-view', id: 'trv-' + v}, h('div', {class: 'tr-vh'}, h('h2', {text: v === 'overview' && t.stage === 'done' ? 'Итог' : PRINT_TITLE[v]})), body));
+        });
+      } else {
+        out.push(nav(t, views));
+        out.push(h('section', {class: 'tr-view', id: 'trv-' + ui.view, role: 'tabpanel', 'aria-labelledby': 'trt-' + ui.view},
+          h('div', {class: 'tr-vh'}, h('h2', {text: PRINT_TITLE[ui.view]})), BUILD[ui.view](t)));
+      }
+    }
+    root.replaceChildren(...out.flat(Infinity).filter(Boolean));
+    done();
+  }
+  function onShow() { if (live()) maybeFetch(false); }
+  function hasFor(month) { const d = DATA || embedded(); return !!(d && d.tournaments.some((t) => t.month === month && t.stage !== 'setup')); }
+  function coverInfo(month) {
+    const d = DATA || embedded(), t = d && d.tournaments.filter((x) => x.month === month).slice(-1)[0];
+    if (!t) return null;
+    const e = fmt(effFormat(t));
+    return {format: e ? e.name : '', champion: t.champion ? nameOf(t, t.champion) : '', players: t.players.length, stage: stageLine(t)};
+  }
+  const css = `
+/* =====================================================================
+   Вкладка «Турнир»: новый вид. Порт в tournament.js (шаблонная строка css).
+   Все классы с префиксом tr-, все цвета в переменных --tr-* поверх токенов сайта
+   (--soot, --bone, --ash, --faint, --edge, --scarlet*, --wash, --display, --text).
+   ===================================================================== */
+:root {
+  /* поверхности: теплее и светлее страницы, чтобы вкладка не тонула в чёрном */
+  --tr-panel: #211b18;      /* карточки, панели */
+  --tr-panel-2: #2a231f;    /* строка победителя, наведение, вложенное */
+  --tr-line: #3a302a;       /* рамки карточек и разделители (декор) */
+  --tr-hero: #2a171b;       /* шапка турнира: тёмно-винная */
+  --tr-hero-line: #55303a;
+  /* линии сетки */
+  --tr-wire: #74675e;       /* бой не решён (3.4:1 к странице) */
+  --tr-wire-on: #b3a898;    /* победитель прошёл дальше */
+  /* смыслы */
+  --tr-gold: #ebbb4f;  --tr-gold-wash: #3a2a12;  --tr-gold-line: #9a7530;   /* чемпион, 1 место, путь чемпиона */
+  --tr-ok: #5cc795;    --tr-ok-wash: #18251d;    --tr-ok-line: #3d8a66;     /* проходит дальше, сыграно */
+  --tr-warn: #f2a83f;  --tr-warn-wash: #33240f;  --tr-warn-line: #9a6c2a;   /* ничья, переигровка, срок скоро */
+  --tr-tech: #a8b8cf;  --tr-tech-wash: #1e2631;                             /* техническая победа */
+  --tr-late-line: #a53443;                                                  /* срок прошёл, снялся (текст: --scarlet-ink на --wash) */
+  --tr-star: #f2c14e;  --tr-star-off: #5a4d43;
+  --tr-silver: #c4bdb1;
+  /* акценты групп: A B C D E F, дальше по кругу (буква всегда видна, цвет только помогает) */
+  --tr-g1: #7aa7ff; --tr-g2: #b993f5; --tr-g3: #f490bd; --tr-g4: #56c7d4; --tr-g5: #a9cf63; --tr-g6: #f6a26a;
+}
+
+.tr { --tr-r: 6px; }
+.tr bdi { unicode-bidi: isolate; }
+
+/* 1. Шапка турнира ---------------------------------------------------- */
+.tr-hero { position: relative; margin: 0 0 16px; padding: 26px 28px 24px 36px; background: var(--tr-hero); border: 1px solid var(--tr-hero-line); border-radius: var(--tr-r); overflow: hidden; }
+.tr-hero::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--scarlet); }
+.tr-hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
+.tr-hero h1 { margin: 0; font: 900 60px/.88 var(--display); letter-spacing: .005em; }
+.tr-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tr-tools .tr-me { color: var(--tr-ok); font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.tr-tools .tr-me::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.tr-fmts { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; align-items: center; }
+.tr-fmt { display: inline-flex; align-items: stretch; height: 30px; border: 1px solid var(--bone); border-radius: 4px; overflow: hidden; font-size: 14.5px; font-weight: 700; white-space: nowrap; }
+.tr-fmt > span { display: flex; align-items: center; padding: 0 11px; }
+.tr-fmt > span:first-child { background: var(--bone); color: var(--soot); }
+.tr-tag { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 4px; font-size: 14px; font-weight: 600; white-space: nowrap; color: var(--bone); box-shadow: inset 0 0 0 1px var(--tr-hero-line); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tr-tag.tr-tag-lock { color: var(--scarlet-ink); background: var(--wash); box-shadow: none; }
+.tr-tag.tr-tag-troop { color: var(--tr-gold); box-shadow: inset 0 0 0 1px var(--tr-gold-line); }
+
+/* этапы: Жеребьёвка, Группы, Плей-офф, Чемпион */
+.tr-stages { --n: 4; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); margin: 26px 0 0; padding: 0; list-style: none; }
+.tr-stage { position: relative; padding: 36px 14px 0 0; min-width: 0; }
+.tr-stage::before { content: ""; position: absolute; left: 34px; right: 8px; top: 12px; height: 2px; background: repeating-linear-gradient(90deg, var(--tr-wire) 0 6px, transparent 6px 11px); }
+.tr-stage.tr-done::before { background: var(--bone); }
+.tr-stage:last-child::before { display: none; }
+.tr-dot { position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; }
+.tr-dot svg { width: 14px; height: 14px; }
+.tr-stage.tr-done .tr-dot { background: var(--bone); color: var(--soot); }
+.tr-stage.tr-cur .tr-dot { background: var(--scarlet-mark); box-shadow: 0 0 0 5px rgb(218 42 67 / .25); }
+.tr-stage.tr-cur .tr-dot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--bone); }
+.tr-stage.tr-todo .tr-dot { box-shadow: inset 0 0 0 2px var(--tr-wire); }
+.tr-stage.tr-gold .tr-dot { background: var(--tr-gold); color: var(--soot); }
+.tr-stage-n { display: block; font-weight: 700; font-size: 16px; line-height: 1.2; color: var(--bone); }
+.tr-stage.tr-todo .tr-stage-n { color: var(--ash); font-weight: 600; }
+.tr-stage-s { display: block; margin-top: 3px; font-size: 14px; color: var(--bone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-stage.tr-gold .tr-stage-s { color: var(--tr-gold); font-weight: 700; font-size: 16px; }
+
+/* 2. Подвкладки ------------------------------------------------------- */
+.tr-nav { display: flex; gap: 4px; margin: 0 0 24px; padding: 4px; width: fit-content; max-width: 100%; background: var(--tr-panel); border: 1px solid var(--tr-line); border-radius: var(--tr-r); }
+.tr-nav-b { height: 40px; padding: 0 20px; border: 0; border-radius: 4px; background: none; color: var(--ash); font: 600 16px/1 var(--text); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.tr-nav-b:hover { color: var(--bone); background: var(--tr-panel-2); }
+.tr-nav-b[aria-selected="true"] { background: var(--bone); color: var(--soot); }
+.tr-nav-b .tr-alert { width: 8px; height: 8px; border-radius: 50%; background: var(--scarlet-mark); }
+.tr-view[hidden] { display: none; }
+.tr-vh { display: none; }   /* заголовок вида только в PDF: на экране его роль играет подвкладка */
+
+/* 3. Общие кусочки ---------------------------------------------------- */
+.tr-panel { background: var(--tr-panel); border: 1px solid var(--tr-line); border-radius: var(--tr-r); }
+.tr-gb { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 5px; background: var(--g, var(--tr-panel-2)); color: var(--soot); font: 900 18px/1 var(--display); }
+.tr-gb.tr-gb-lg { width: 34px; height: 34px; font-size: 24px; }
+.tr-seed { display: inline-grid; place-items: center; flex: none; min-width: 28px; height: 20px; padding: 0 5px; border-radius: 4px; background: var(--g); color: var(--soot); font: 800 12.5px/1 var(--text); font-variant-numeric: tabular-nums; }
+.tr-rl { display: inline-grid; place-items: center; flex: none; min-width: 40px; height: 26px; padding: 0 6px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--tr-wire-on); color: var(--bone); font: 800 15px/1 var(--display); }
+.tr-st { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 4px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.tr-st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.tr-st.tr-s-wait { color: var(--bone); box-shadow: inset 0 0 0 1px var(--edge); }
+.tr-st.tr-s-soon { color: var(--tr-warn); box-shadow: inset 0 0 0 1px var(--tr-warn-line); }
+.tr-st.tr-s-draw { color: var(--tr-warn); background: var(--tr-warn-wash); }
+.tr-st.tr-s-tech { color: var(--tr-tech); background: var(--tr-tech-wash); }
+.tr-st.tr-s-late { color: var(--scarlet-ink); background: var(--wash); }
+.tr-st.tr-s-out { color: var(--scarlet-ink); background: var(--wash); }
+.tr-st.tr-s-out::before { display: none; }
+.tr-sc-stars { white-space: nowrap; letter-spacing: .5px; font-size: 14px; }
+.tr-sc-stars .tr-star-full { color: var(--tr-star); } .tr-sc-stars .tr-star-empty { color: var(--tr-star-off); }
+.tr-sc { display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap; font-variant-numeric: tabular-nums lining-nums; }
+.tr-sc .tr-pct { min-width: 2.9em; text-align: right; font-weight: 700; }
+.tr-starn { display: none; font-weight: 700; }
+.tr-medal { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font: 800 17px/1 var(--display); color: var(--ash); }
+.tr-medal.tr-m1 { background: var(--tr-gold); color: var(--soot); }
+.tr-medal.tr-m2 { background: var(--tr-silver); color: var(--soot); }
+.tr-link { border: 0; background: none; padding: 0; color: var(--bone); font: inherit; font-size: 14px; text-decoration: underline; text-decoration-color: var(--scarlet-mark); text-underline-offset: 3px; cursor: pointer; }
+
+/* 4. Обзор: «Сейчас» -------------------------------------------------- */
+.tr-now { padding: 26px 28px 10px; }
+.tr-now-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px 32px; flex-wrap: wrap; padding: 0 0 20px; }
+.tr-now h2 { margin: 6px 0 0; font: 900 52px/.9 var(--display); }
+.tr-due { text-align: right; }
+.tr-due-k { display: block; color: var(--ash); font-size: 14px; }
+.tr-due-v { display: block; margin: 4px 0 8px; font: 800 32px/1 var(--display); }
+.tr-due.tr-s-late .tr-due-v { color: var(--scarlet-ink); }
+.tr-next { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 10px; margin: 0 0 22px; padding: 0; list-style: none; }
+.tr-next li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tag a act" "tag b act"; align-items: center; gap: 3px 14px; padding: 13px 14px; background: var(--tr-panel-2); border-radius: var(--tr-r); font-size: 17px; min-width: 0; }
+.tr-next li > :first-child { grid-area: tag; }
+.tr-next .tr-a { grid-area: a; } .tr-next .tr-b { grid-area: b; }
+.tr-next bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.tr-next .tr-tbd { color: var(--ash); font-weight: 500; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-next .tr-act { grid-area: act; display: flex; justify-content: flex-end; }
+.tr-next li.tr-s-late { box-shadow: inset 4px 0 0 var(--scarlet-mark); }
+.tr-now-f { margin: 0; padding: 14px 0 6px; border-top: 1px solid var(--tr-line); color: var(--ash); font-size: 15px; }
+.tr-now-f b { color: var(--bone); font-weight: 600; }
+
+/* Обзор: чемпион */
+.tr-champ { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px 32px; padding: 36px 36px 34px; background: var(--tr-gold-wash); border: 1px solid var(--tr-gold-line); border-radius: var(--tr-r); }
+.tr-champ-cup { width: 112px; height: 112px; color: var(--tr-gold); }
+.tr-champ-k { display: block; color: var(--tr-gold); font-size: 17px; font-weight: 600; }
+.tr-champ-n { display: block; margin: 6px 0 14px; font: 800 76px/1 var(--text); color: var(--tr-gold); overflow-wrap: anywhere; }
+.tr-champ-s { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin: 0; font-size: 17px; color: var(--bone); }
+.tr-champ-s bdi { font-weight: 700; }
+.tr-streak { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 4px; background: var(--tr-gold); color: var(--soot); font-weight: 700; font-size: 14.5px; }
+
+/* 5. Группы ----------------------------------------------------------- */
+.tr-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 470px), 1fr)); gap: 16px; align-items: start; }
+.tr-gc { padding: 16px 18px 8px; min-width: 0; }
+.tr-gc-h { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; }
+.tr-gc-h h3 { margin: 0; font: 800 28px/1 var(--display); }
+.tr-gt { width: 100%; border-collapse: collapse; font-size: 15.5px; font-variant-numeric: tabular-nums lining-nums; }
+.tr-gt th { padding: 8px 8px; font-size: 13px; font-weight: 600; color: var(--ash); text-align: right; border-bottom: 1px solid var(--tr-line); white-space: nowrap; }
+.tr-gt td { padding: 10px 8px; text-align: right; border-bottom: 1px solid var(--tr-line); white-space: nowrap; }
+.tr-gt tr:last-child td { border-bottom: 0; }
+.tr-gt .tr-pos { width: 44px; text-align: center; padding-left: 4px; padding-right: 4px; }
+.tr-gt .tr-nm { width: 100%; max-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 16.5px; }
+.tr-gt .tr-nm .tr-st { margin-left: 8px; vertical-align: 1px; }
+.tr-gt .tr-w { font-weight: 700; color: var(--bone); }
+.tr-gt td:not(.tr-nm):not(.tr-pos):not(.tr-w) { color: var(--ash); }
+.tr-gt tr.tr-q td { background: var(--tr-ok-wash); }
+.tr-gt tr.tr-q td:first-child { box-shadow: inset 4px 0 0 var(--tr-ok); }
+.tr-gt tr.tr-dq td, .tr-gt tr.tr-dq td.tr-w { color: var(--faint); }
+.tr-gt tr.tr-dq .tr-nm bdi { text-decoration: line-through; text-decoration-color: var(--faint); }
+.tr-legend { display: flex; gap: 8px 22px; flex-wrap: wrap; margin: 14px 2px 0; color: var(--ash); font-size: 14px; }
+.tr-legend span { display: inline-flex; align-items: center; gap: 8px; }
+.tr-legend i { width: 14px; height: 14px; border-radius: 3px; background: var(--tr-ok-wash); box-shadow: inset 4px 0 0 var(--tr-ok); }
+.tr-note { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 6px 0 10px; padding: 10px 12px; border-radius: 4px; background: var(--tr-warn-wash); box-shadow: inset 4px 0 0 var(--tr-warn); color: var(--bone); font-size: 14.5px; line-height: 1.4; }
+.tr-note b { color: var(--tr-warn); font-weight: 700; }
+
+/* 6. Карточка боя (вид «Бои» и окно подробностей) -------------------- */
+.tr-filter { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 22px; }
+.tr-chipbtn { height: 34px; padding: 0 14px; border-radius: 4px; border: 1px solid var(--tr-line); background: var(--tr-panel); color: var(--ash); font: 600 14.5px/1 var(--text); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.tr-chipbtn:hover { color: var(--bone); border-color: var(--edge); }
+.tr-chipbtn[aria-pressed="true"] { background: var(--bone); color: var(--soot); border-color: var(--bone); }
+.tr-chipbtn .tr-n { font-variant-numeric: tabular-nums; opacity: .8; }
+.tr-sec { margin: 0 0 30px; }
+.tr-sec-h { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; margin: 0 0 12px; }
+.tr-sec-h h3 { margin: 0; font: 800 26px/1 var(--display); }
+.tr-when { color: var(--ash); font-size: 14.5px; }
+.tr-when.tr-s-late { color: var(--scarlet-ink); }
+.tr-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 12px; }
+.tr-mc { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tag rows act" ". foot foot"; column-gap: 0; min-width: 0; padding: 8px 16px; background: var(--tr-panel); border: 1px solid var(--tr-line); border-radius: var(--tr-r); }
+.tr-mc.tr-notag { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "rows act" "foot foot"; }
+.tr-mc-act { grid-area: act; align-self: center; margin-left: 12px; }
+.tr-mc > .tr-gb, .tr-mc > .tr-rl { grid-area: tag; align-self: center; margin-right: 14px; }
+.tr-mc-rows { grid-area: rows; min-width: 0; }
+.tr-mc.tr-s-wait { box-shadow: inset 4px 0 0 var(--tr-wire); }
+.tr-mc.tr-s-late { box-shadow: inset 4px 0 0 var(--scarlet-mark); border-color: var(--tr-late-line); }
+.tr-mc.tr-s-draw { box-shadow: inset 4px 0 0 var(--tr-warn); }
+.tr-mc.tr-s-tech { box-shadow: inset 4px 0 0 var(--tr-tech); }
+.tr-p { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; padding: 8px 0; }
+.tr-p + .tr-p { border-top: 1px solid var(--tr-line); }
+.tr-p-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 600; }
+.tr-p.tr-win .tr-p-n { font-weight: 700; }
+.tr-p.tr-lose .tr-p-n, .tr-p.tr-lose .tr-pct { color: var(--ash); font-weight: 500; }
+.tr-p-ban { grid-column: 1 / -1; color: var(--faint); font-size: 13px; line-height: 1.35; }
+.tr-p .tr-tbd { color: var(--faint); font-weight: 500; }
+.tr-mc-f { grid-area: foot; display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 4px 0 4px; color: var(--ash); font-size: 14px; }
+.tr-mc-f:empty { display: none; }
+.tr-mc-f .tr-act { margin-left: auto; }
+.tr-when.tr-s-soon { color: var(--tr-warn); }
+
+/* 7. Сетка плей-офф --------------------------------------------------- */
+.tr-rsw { display: none; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; }
+.tr-brw { overflow-x: auto; overscroll-behavior-x: contain; padding: 2px 2px 14px; }
+.tr-br { --col: 284px; --cup: 200px; --gap: 44px; --lw: 2px; display: grid; grid-template-columns: repeat(var(--cols), var(--col)) var(--cup); grid-template-rows: auto; grid-auto-rows: 1fr; column-gap: var(--gap); width: max-content; }
+.tr-br-h { grid-row: 1; padding: 0 0 12px; min-width: 0; }
+.tr-br-h b { display: block; font: 800 22px/1.05 var(--display); }
+.tr-br-h span { display: block; margin-top: 3px; color: var(--ash); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-br-h span.tr-s-late { color: var(--scarlet-ink); }
+.tr-br-s { position: relative; display: flex; align-items: center; padding: 7px 0; min-width: 0; }
+.tr-br-s > * { width: 100%; }
+/* линии: каждая ячейка рисует свой выход вправо и вход слева, обе половины пары встречаются на границе ячеек */
+.tr-br-s.tr-out::after { content: ""; position: absolute; left: 100%; width: calc(var(--gap) / 2); border: 0 solid var(--tr-wire); }
+.tr-br-s.tr-out.tr-top::after { top: calc(50% - var(--lw) / 2); bottom: 0; border-top-width: var(--lw); border-right-width: var(--lw); }
+.tr-br-s.tr-out.tr-bot::after { top: 0; bottom: calc(50% - var(--lw) / 2); border-bottom-width: var(--lw); border-right-width: var(--lw); }
+.tr-br-s.tr-out.tr-end::after { top: calc(50% - var(--lw) / 2); width: var(--gap); border-top-width: var(--lw); }
+.tr-br-s.tr-join::before { content: ""; position: absolute; right: 100%; top: calc(50% - var(--lw) / 2); width: calc(var(--gap) / 2); border-top: var(--lw) solid var(--tr-wire); }
+.tr-br-s.tr-on::after { border-color: var(--tr-wire-on); }
+.tr-br-s.tr-join-on::before { border-top-color: var(--tr-wire-on); }
+.tr-br-s.tr-gold::after { border-color: var(--tr-gold); }
+.tr-br-s.tr-join-gold::before { border-top-color: var(--tr-gold); }
+.tr-br-s.tr-bye::after { border-style: dashed; }
+/* карточка пары в сетке */
+.tr-bc { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-width: 0; background: var(--tr-panel); border: 1px solid var(--tr-line); border-radius: var(--tr-r); overflow: hidden; }
+.tr-bc:hover { border-color: var(--edge); }
+.tr-bc.tr-s-late { border-color: var(--tr-late-line); box-shadow: inset 4px 0 0 var(--scarlet-mark); }
+.tr-bc.tr-s-draw { box-shadow: inset 4px 0 0 var(--tr-warn); }
+.tr-bc-main { display: block; min-width: 0; padding: 0; border: 0; background: none; color: var(--bone); font: inherit; text-align: left; cursor: pointer; }
+.tr-bc-act { display: flex; align-items: center; padding: 0 10px 0 2px; }
+.tr-bc-f { grid-column: 1 / -1; }
+.tr-bc-p { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; }
+.tr-bc-p.tr-noseed { grid-template-columns: minmax(0, 1fr) auto; }
+.tr-bc-p + .tr-bc-p { border-top: 1px solid var(--tr-line); }
+.tr-bc-p bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15.5px; font-weight: 600; }
+.tr-bc-p.tr-win { background: var(--tr-panel-2); }
+.tr-bc-p.tr-win bdi { font-weight: 700; }
+.tr-bc-p.tr-lose bdi, .tr-bc-p.tr-lose .tr-pct { color: var(--ash); font-weight: 500; }
+.tr-bc-p.tr-is-champ bdi { color: var(--tr-gold); }
+.tr-bc-p .tr-tbd { color: var(--faint); font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-bc-p .tr-sc-stars { font-size: 13px; }
+.tr-bc-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-top: 1px solid var(--tr-line); color: var(--ash); font-size: 13px; }
+.tr-bc.tr-bye { display: block; background: transparent; border-style: dashed; border-color: var(--tr-wire); }
+.tr-bc.tr-bye:hover { border-color: var(--tr-wire); }
+.tr-cup { display: grid; justify-items: center; gap: 6px; padding: 18px 12px 16px; text-align: center; border-radius: var(--tr-r); border: 1px dashed var(--tr-wire); color: var(--ash); }
+.tr-cup svg { width: 40px; height: 40px; }
+.tr-cup b { font-size: 14px; font-weight: 600; }
+.tr-cup bdi { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; font-weight: 800; }
+.tr-cup.tr-won { border: 1px solid var(--tr-gold-line); background: var(--tr-gold-wash); color: var(--tr-gold); }
+.tr-cup.tr-won b { color: var(--tr-gold); }
+.tr-br .tr-hl { outline: 2px solid var(--bone); outline-offset: -2px; }
+.tr-br.tr-s16 { --col: 228px; --cup: 172px; --gap: 36px; }
+.tr-br.tr-s32 { --col: 214px; --cup: 160px; --gap: 32px; }   /* наведение на игрока: его путь */
+
+/* окно подробностей боя: разметка старого dialog() (.tr-dlg, .tr-dlg-h, .tr-dlg-b, .tr-x), стили в разделе 12 */
+
+/* 8. Правила ---------------------------------------------------------- */
+.tr-rules { columns: 2 380px; column-gap: 56px; max-width: 1100px; }
+.tr-rule { break-inside: avoid; padding: 0 0 22px; }
+.tr-rules h3 { margin: 0 0 10px; font: 800 26px/1.05 var(--display); }
+.tr-rules p, .tr-rules li { font-size: 16.5px; line-height: 1.55; }
+.tr-rules p { margin: 0 0 10px; }
+.tr-rules ul { margin: 0; padding-left: 22px; }
+.tr-rules li { margin: 0 0 8px; }
+.tr-rules li::marker { color: var(--scarlet-mark); }
+.tr-rules .tr-fmts { margin: 0 0 12px; }
+.tr-rules .tr-tag { box-shadow: inset 0 0 0 1px var(--tr-line); }
+.tr-orgin { margin: 12px 0 0; color: var(--faint); font-size: 14px; }
+
+/* 9. Организатор ------------------------------------------------------ */
+.tr-manage { margin: 20px 0 0; padding: 14px 18px; }
+.tr-manage summary { cursor: pointer; color: var(--ash); font-size: 15px; font-weight: 600; }
+.tr-manage .tr-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; }
+.tr-manage ol { margin: 12px 0 0; padding-left: 20px; max-height: 280px; overflow: auto; color: var(--ash); font-size: 14px; line-height: 1.5; }
+.btn.danger { border-color: #7a2a31; color: var(--scarlet-ink); }
+
+/* 10. Телефон --------------------------------------------------------- */
+@media (max-width: 760px) {
+  .tr-hero { padding: 20px 16px 18px 22px; margin: 0 0 12px; }
+  .tr-hero::before { width: 5px; }
+  .tr-hero h1 { font-size: 42px; }
+  .tr-fmts { margin-top: 14px; }
+  .tr-stages { margin-top: 22px; }
+  .tr-stage { padding: 30px 4px 0 0; }
+  .tr-stage::before { left: 28px; right: 4px; top: 10px; }
+  .tr-dot { width: 22px; height: 22px; }
+  .tr-dot svg { width: 12px; height: 12px; }
+  .tr-stage-n { font-size: 12.5px; }
+  .tr-stage-s, .tr-stage.tr-gold .tr-stage-s { font-size: 13.5px; }
+  .tr-nav { display: grid; grid-template-columns: repeat(var(--tabs, 5), minmax(0, 1fr)); width: 100%; margin: 0 0 18px; position: sticky; top: 0; z-index: 5; box-shadow: 0 6px 12px rgb(19 17 16 / .9); }
+  .tr-nav-b { padding: 0 4px; font-size: 14.5px; height: 40px; }
+  .tr-now { padding: 18px 16px 6px; }
+  .tr-now h2 { font-size: 42px; }
+  .tr-now-top { padding-bottom: 16px; }
+  .tr-due { text-align: left; }
+  .tr-due-v { font-size: 28px; }
+  .tr-next li { font-size: 16px; padding: 12px; }
+  .tr-champ { grid-template-columns: 1fr; padding: 24px 20px; gap: 6px; }
+  .tr-champ-cup { width: 72px; height: 72px; }
+  .tr-champ-n { font-size: 52px; margin-bottom: 12px; }
+  .tr-gc { padding: 14px 12px 6px; }
+  .tr-gt { font-size: 15px; }
+  .tr-gt th, .tr-gt td { padding-left: 6px; padding-right: 6px; }
+  .tr-gt .tr-nm { font-size: 15.5px; }
+  .tr-gt .tr-nm .tr-st { margin-left: 6px; padding: 0 6px; }
+  .tr-sec-h h3 { font-size: 24px; }
+  .tr-mc { padding: 6px 12px; }
+  .tr-mc > .tr-gb, .tr-mc > .tr-rl { margin-right: 12px; }
+  .tr-rsw { display: flex; }
+  .tr-brw { margin: 0 -16px; padding: 2px 16px 14px; scroll-padding: 0 16px; }
+  .tr-br, .tr-br.tr-s16, .tr-br.tr-s32 { --col: 262px; --cup: 150px; --gap: 26px; }
+  .tr-bc .tr-sc-stars { display: none; }
+  .tr-bc .tr-starn { display: inline; }
+  .tr-mc-act { margin-left: 10px; }
+  .tr-rules p, .tr-rules li { font-size: 16px; }
+}
+
+/* 11. PDF: подвкладки становятся разделами подряд -------------------- */
+body.print .tr-nav, body.print .tr-rsw, body.print .tr-filter, body.print .tr-act, body.print .tr-tools,
+body.print .tr-manage, body.print .tr-orgin { display: none !important; }
+body.print .tr-view, body.print .tr-view[hidden] { display: block; margin: 0 0 64px; }
+body.print .tr-vh { display: block; margin: 0 0 22px; padding: 0 0 12px; border-bottom: 2px solid var(--rule-strong); }
+body.print .tr-vh h2 { margin: 0; font: 900 56px/.9 var(--display); }
+body.print .tr-hero { margin-bottom: 56px; }
+body.print .tr-next { display: none; }   /* в PDF пары и так есть в «Бои групп» и в сетке */
+body.print .tr-hero h1 { display: none; }
+body.print .tr-hero .tr-fmts { margin-top: 0; }
+body.print .tr-brw { overflow: visible; padding: 0; }
+body.print .tr-br { --col: 266px; --cup: 172px; --gap: 40px; }   /* 1104 px поля листа: 8 участников влезают; 16 тоже (s16), 32 расширяют лист */
+body.print .tr-br.tr-s16 { --col: 200px; --cup: 150px; --gap: 32px; }
+body.print .tr-br.tr-s32 { --col: 186px; --cup: 140px; --gap: 28px; }
+body.print .tr-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+body.print .tr-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+body.print .tr-mc, body.print .tr-gc, body.print .tr-bc, body.print .tr-now, body.print .tr-champ, body.print .tr-br { break-inside: avoid; }
+body.print .tr-p-n { font-size: 18px; } body.print .tr-gt { font-size: 17px; } body.print .tr-gt .tr-nm { font-size: 18px; }
+body.print .tr-rules p, body.print .tr-rules li { font-size: 18px; }
+
+/* 12. Окна и мастер подготовки: правила старого css из tournament.js, которые этот вид не заменяет
+   (окна колёс и жеребьёвок с раскладкой .tr-wl, ввод результата, ключ, списки, мастер подготовки).
+   Подробности боя открываются тем же dialog(). Если старый css с тех пор менялся, берите его новые правила окон. */
+.tr-small { color: var(--ash); font-size: 13.5px; }
+.tr-err { color: var(--scarlet-ink); font-size: 14px; margin: 0 0 12px; }
+.tr-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0 0; }
+.tr-row-sm .btn { font-weight: 500; }
+.tr-in { height: 38px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 3px; background: var(--coal); color: var(--bone); font: inherit; min-width: 0; }
+.tr-ta { height: auto; padding: 8px 10px; width: 100%; resize: vertical; font-size: 13.5px; line-height: 1.4; }
+.tr-num { width: 84px; }
+.tr-lbl { display: inline-flex; align-items: center; gap: 8px; color: var(--ash); font-size: 13.5px; }
+.tr-block { display: grid; gap: 6px; margin: 10px 0 0; }
+.tr-ol { margin: 8px 0; padding-left: 22px; color: var(--bone); font-size: 14.5px; line-height: 1.55; }
+.tr-setup { display: grid; gap: 14px; margin: 0 0 40px; max-width: 1000px; }
+.tr-step { border: 1px solid var(--rule-strong); border-radius: var(--r); padding: 16px 18px 18px; background: var(--coal); }
+.tr-step.off { opacity: .5; }
+.tr-step.cur { box-shadow: inset 3px 0 0 var(--scarlet-mark); }
+.tr-step-h h3 { font: 800 24px/1 var(--display); margin: 0 0 10px; display: flex; align-items: center; gap: 12px; }
+.tr-step-n { display: inline-flex; width: 30px; height: 30px; align-items: center; justify-content: center; border-radius: 50%; border: 1.5px solid var(--bone); font: 800 18px/1 var(--display); }
+.tr-step.ok .tr-step-n { background: var(--bone); color: var(--soot); }
+.tr-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 16px; margin: 10px 0 4px; }
+.tr-check { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14.5px; cursor: pointer; min-width: 0; }
+.tr-check bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-layouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.tr-lo { text-align: left; display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--rule-strong); border-radius: var(--r); background: var(--soot); color: var(--bone); font: inherit; cursor: pointer; }
+.tr-lo b { font: 800 22px/1 var(--display); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tr-lo b .chip { font: 600 12px/1 var(--sans, inherit); }
+.tr-lo span { color: var(--ash); font-size: 13.5px; line-height: 1.4; }
+.tr-lo:hover { border-color: var(--ash); }
+.tr-lo.sel { border-color: var(--bone); box-shadow: inset 3px 0 0 var(--scarlet-mark); }
+.tr-format { border-left: 4px solid var(--scarlet-mark); padding: 4px 0 4px 20px; margin: 0 0 40px; max-width: 900px; }
+.tr-step .tr-format { margin: 0 0 6px; }
+.tr-format-k { color: var(--ash); font-size: 13.5px; }
+.tr-format h2 { font: 900 46px/.95 var(--display); margin: 6px 0 10px; }
+.tr-format p { margin: 0; color: var(--bone); font-size: 15.5px; line-height: 1.5; max-width: 72ch; }
+.tr-format-x { display: grid; gap: 10px; margin: 14px 0 0; }
+.tr-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.tr-dt { height: 30px; font-size: 13px; padding: 0 6px; }
+.tr-dlg { background: var(--soot); color: var(--bone); border: 1px solid var(--rule-strong); border-radius: 4px; padding: 0; width: min(560px, 96vw); max-height: 94vh; overflow: auto; }
+.tr-dlg.wide { width: min(1080px, 96vw); }
+.tr-dlg::backdrop { background: rgb(8 7 6 / .78); }
+.tr-dlg-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--rule-strong); position: sticky; top: 0; background: var(--soot); z-index: 1; }
+.tr-dlg-h h3 { margin: 0; font: 800 24px/1.05 var(--display); overflow-wrap: anywhere; }
+.tr-x { border: 0; background: none; color: var(--ash); font-size: 28px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.tr-x:hover { color: var(--bone); }
+.tr-dlg-b { padding: 14px 18px 20px; }
+.tr-dlg-b > p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.5; }
+.tr-dlg .tr-wl-side .tr-row { justify-content: flex-start; margin: 0; }
+.tr-wheel { display: block; max-width: 100%; }
+.tr-res { min-height: 30px; text-align: left; }
+.tr-res > .tr-res-k:only-child { font-size: 14.5px; color: var(--ash); }
+.tr-res-k { color: var(--ash); font-size: 13.5px; }
+.tr-res-n { font: 900 40px/1 var(--display); margin: 4px 0 6px; overflow-wrap: anywhere; }
+.tr-res p { margin: 0 auto; max-width: 60ch; color: var(--ash); font-size: 14px; }
+.tr-dlg .tr-row { justify-content: center; }
+.tr-gboxes, .tr-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0 0; }
+.tr-gbox, .tr-team { border: 1px solid var(--rule-strong); border-radius: var(--r); padding: 8px 10px; font-size: 14px; display: grid; gap: 4px; min-width: 0; }
+.tr-gbox > *, .tr-team > * { min-width: 0; }
+.tr-gbox ul { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.tr-gbox li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 6px; align-items: baseline; padding: 1px 4px; border-radius: 2px; }
+.tr-gbox li bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-gbox li.new { background: var(--scarlet); color: var(--bone); }
+.tr-gbox li.new .tr-slot { color: var(--bone); }
+.tr-pairs { display: grid; gap: 6px; margin: 12px 0 0; }
+.tr-pair { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; padding: 6px 10px; border: 1px solid var(--rule); border-radius: var(--r); font-size: 14px; }
+.tr-pair bdi, .tr-pair span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-pair-n { color: var(--ash); }
+.tr-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 10px 0 0; }
+.tr-side { border: 1px solid var(--rule-strong); border-radius: var(--r); padding: 12px; display: grid; gap: 10px; align-content: start; }
+.tr-side-n { font: 800 22px/1.05 var(--display); overflow-wrap: anywhere; }
+.tr-att { display: grid; gap: 8px; }
+.tr-att-n { color: var(--ash); font-size: 13.5px; }
+.tr-stars { display: flex; gap: 6px; }
+.tr-stars .btn { flex: 1; justify-content: center; padding: 0; height: 38px; }
+.tr-stars .btn.sel { background: var(--bone); color: var(--soot); border-color: var(--bone); }
+.tr-bans { display: grid; gap: 8px; margin: 12px 0 0; }
+.print-only { display: none; }
+body.print .print-only { display: inline; }
+@media (max-width: 760px) {
+  .tr-sides { grid-template-columns: 1fr; }
+  .tr-format h2 { font-size: 36px; }
+}
+.tr-wl { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px 28px; align-items: center; }
+.tr-wl.nowheel { grid-template-columns: 1fr; }
+.tr-wl.nowheel .tr-wl-wheel { display: none; }
+.tr-wl-wheel { display: flex; justify-content: center; min-width: 0; }
+.tr-wl-side { display: grid; gap: 14px; align-content: center; min-width: 0; }
+.tr-dlg .tr-wl-side .tr-row { justify-content: flex-start; margin: 0; }
+@media (max-width: 760px) {
+  .tr-wl { grid-template-columns: 1fr; }
+  .tr-dlg .tr-wl-side .tr-row { justify-content: center; }
+}
+/* 13. Пустой месяц, подготовка для зрителя, строки сообщений, текст результата у колеса, мастер в новых цветах (добавлено при переносе) */
+.tr-setup { max-width: none; }
+.tr-step { background: var(--tr-panel); border: 1px solid var(--tr-line); border-radius: var(--tr-r); }
+.tr-step.cur { box-shadow: inset 4px 0 0 var(--scarlet-mark); }
+.tr-step.ok .tr-step-n { background: var(--tr-ok); border-color: var(--tr-ok); color: var(--soot); }
+.tr-lo { background: var(--tr-panel-2); border-color: var(--tr-line); border-radius: var(--tr-r); }
+.tr-lo.sel { border-color: var(--bone); box-shadow: inset 4px 0 0 var(--scarlet-mark); }
+.tr-check input, .tr-dlg input[type=checkbox] { accent-color: var(--bone); width: 16px; height: 16px; }
+.tr-fline { display: grid; gap: 10px; margin: 0 0 4px; }
+.tr-fline p { margin: 0; color: var(--ash); font-size: 15px; line-height: 1.5; max-width: 80ch; }
+.tr-fline p b { color: var(--bone); }
+.tr-wl-side .tr-res p { margin: 0; }
+@media (max-width: 760px) { .tr-wl-side .tr-res { text-align: center; } .tr-wl-side .tr-res p { margin: 0 auto; } }
+.tr-empty { padding: 22px 24px; color: var(--ash); font-size: 15.5px; }
+.tr-empty p { margin: 0; }
+.tr-empty .tr-row { margin-top: 14px; }
+.tr-ready { padding: 22px 24px 24px; }
+.tr-ready h2 { font: 800 30px/1 var(--display); margin: 0 0 10px; }
+.tr-ready-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 18px; }
+.tr-ready-list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15.5px; font-weight: 600; }
+.tr-msgline { margin: -4px 0 14px; }
+.tr .tr-err { margin: -4px 0 14px; }
+`;
+  if (!document.getElementById('tour-css')) document.head.appendChild(h('style', {id: 'tour-css'}, css));
+  function stale() {  // PDF собирает GitHub при обновлении сайта: если турнир с тех пор менялся, вернуть время снимка в PDF
+    const e = embedded(), a = e && e.updated_at, b = DATA && DATA.updated_at;
+    return a && b && b > a ? a : null;
+  }
+  return {render, onShow, hasFor, coverInfo, stale};
+};
