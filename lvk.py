@@ -228,8 +228,79 @@ def collect():
     season = collect_cwl(clan, fetched, msgs)
     collect_kv(fetched, season, msgs)
     save_json(os.path.join(DATA, "clan.json"), {"fetched_at": fetched, "clan": clan})
+    track_members(clan, fetched, msgs)
     collect_member_battles(clan, fetched, msgs)
     print("%s %s: %s" % (fetched, clan.get("name"), "; ".join(msgs)))
+
+
+def track_members(clan, fetched, msgs):
+    """Клан за месяц по снимкам состава: сколько войск отдали и получили, кто вступил и кто ушёл.
+    Игра не даёт ни даты вступления, ни истории доната: только счётчики сезона у каждого, поэтому
+    между снимками берётся прирост (счётчик сбросился в новом сезоне: прирост равен новому значению).
+    Новичку прошлый счётчик не засчитывается: он мог набрать его в другом клане."""
+    path = os.path.join(DATA, "members.json")
+    st = load_json(path) or {}
+    first = "last" not in st
+    last = st.get("last") or {}
+    month = fetched[:7]
+    M = st.setdefault("months", {}).setdefault(month, {"don": 0, "rec": 0, "players": {}, "joins": [], "leaves": [],
+                                                      "start_members": None, "start_at": fetched})
+    cur = {m["tag"]: m for m in clan.get("memberList", []) if m.get("tag")}
+    if not cur:
+        return
+    if M.get("start_members") is None:
+        M["start_members"], M["start_at"] = len(cur), fetched
+    joined = 0
+    for tag, m in cur.items():
+        d, r = int(m.get("donations") or 0), int(m.get("donationsReceived") or 0)
+        p = M["players"].setdefault(tag, {"name": m.get("name"), "don": 0, "rec": 0})
+        p["name"] = m.get("name")
+        if tag in last:
+            ld, lr = last[tag].get("d", 0), last[tag].get("r", 0)
+            dd, dr = (d - ld if d >= ld else d), (r - lr if r >= lr else r)
+        elif first:
+            dd, dr = d, r  # первый снимок учёта: счётчик игры с начала сезона
+        else:
+            dd = dr = 0
+            M["joins"].append({"tag": tag, "name": m.get("name"), "at": fetched})
+            joined += 1
+        p["don"] += dd
+        p["rec"] += dr
+        M["don"] += dd
+        M["rec"] += dr
+    for tag, l in last.items():
+        if tag not in cur:
+            M["leaves"].append({"tag": tag, "name": l.get("name"), "at": fetched})
+    st["last"] = {tag: {"d": int(m.get("donations") or 0), "r": int(m.get("donationsReceived") or 0),
+                        "name": m.get("name")} for tag, m in cur.items()}
+    st.setdefault("since", fetched)
+    M["end_members"], M["end_at"], M["end_tags"] = len(cur), fetched, sorted(cur)
+    save_json(path, st)
+    if joined:
+        msgs.append("вступили: %d" % joined)
+
+
+def clan_month_table(month):
+    """Строка «Клан за месяц» для сайта."""
+    st = load_json(os.path.join(DATA, "members.json")) or {}
+    M = (st.get("months") or {}).get(month)
+    if not M:
+        return []
+    at_end = set(M.get("end_tags") or [])
+    joins, seen = [], set()
+    for j in M.get("joins", []):
+        if j["tag"] not in seen:
+            seen.add(j["tag"])
+            joins.append({"name": j.get("name"), "at": j.get("at"), "in_clan": j["tag"] in at_end})
+    left = {l["tag"]: l for l in M.get("leaves", [])}
+    donors = sorted(M.get("players", {}).values(), key=lambda p: -p.get("don", 0))
+    return [{"since": st.get("since"), "start_at": M.get("start_at"), "end_at": M.get("end_at"),
+             "donated": M.get("don", 0), "received": M.get("rec", 0),
+             "joins": len(joins), "stayed": sum(1 for j in joins if j["in_clan"]), "left": len(left),
+             "members_start": M.get("start_members"), "members_end": M.get("end_members"),
+             "joins_list": joins, "left_list": [{"name": l.get("name"), "at": l.get("at")} for l in left.values()],
+             "top_donor": donors[0]["name"] if donors and donors[0].get("don") else None,
+             "top_donor_don": donors[0].get("don") if donors else None}]
 
 
 MEMBER_BATTLES_EVERY_H = 2    # журнал боёв своих игроков: в нём ~50 последних боёв, у Легенды I это около 3 дней
@@ -422,6 +493,70 @@ GROUP_STATE_RU = {"preparation": "Подготовка", "inWar": "Идёт", "e
 ROLE_RU = {"leader": "Глава", "coLeader": "Соруководитель", "admin": "Старейшина", "member": "Участник"}
 MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август",
           "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
+
+
+LEAGUE_TIERS = ("Бронзовая лига", "Серебряная лига", "Золотая лига", "Кристальная лига", "Лига мастеров",
+                "Лига чемпионов", "Лига титанов", "Лига легенд")
+
+
+def league_rank(name_ru):
+    """Высота лиги для сравнения: Бронза III ниже всех, внутри одной лиги III < II < I."""
+    for i, tier in enumerate(LEAGUE_TIERS):
+        if name_ru and name_ru.startswith(tier):
+            return i * 3 + {"III": 0, "II": 1, "I": 2}.get(name_ru[len(tier):].strip(), 0)
+    return None
+
+
+def league_at(rank):
+    """Название лиги по высоте (обратно к league_rank)."""
+    if rank is None or rank < 0:
+        return None
+    tier = min(rank // 3, len(LEAGUE_TIERS) - 1)
+    return LEAGUE_TIERS[tier] if tier == len(LEAGUE_TIERS) - 1 else "%s %s" % (LEAGUE_TIERS[tier], ("III", "II", "I")[rank % 3])
+
+
+def league_moves(rank):
+    """Сколько кланов группы поднимаются и сколько вылетают (группа из 8; таблица Supercell по данным сообщества, декабрь 2026)."""
+    if rank is None:
+        return 0, 0
+    if rank == 0:
+        return 3, 0          # Бронза III
+    if rank <= 2:
+        return 3, 1          # Бронза II, I
+    if rank == 3:
+        return 2, 1          # Серебро III
+    if rank <= 13:
+        return 2, 2          # Серебро II ... Мастер II
+    if rank <= 20:
+        return 1, 2          # Мастер I, Чемпионы, Титаны
+    return 0, 2              # Лига легенд
+
+
+def league_after(S, place=None, size=None, was=None):
+    """Лига клана после сезона S. Порядок: лига следующего сезона из наших данных; лига клана из игры, если она уже сменилась;
+    иначе по месту в группе и правилам подъёма и вылета (игра обновляет лигу клана не сразу)."""
+    later = []
+    for f in glob.glob(os.path.join(DATA, "season_*.json")):
+        x = load_json(f) or {}
+        if str(x.get("season", "")) > str(S.get("season", "")) and x.get("league"):
+            later.append((str(x.get("season")), x.get("league")))
+    if later:
+        return league_ru(min(later)[1])
+    now = league_ru(((load_json(os.path.join(DATA, "clan.json")) or {}).get("clan") or {}).get("warLeague", {}).get("name"))
+    was = was or league_ru(S.get("league"))
+    if now and was and league_rank(now) is not None and league_rank(now) != league_rank(was):
+        return now
+    r = league_rank(was)
+    if r is not None and place and size:
+        up, down = league_moves(r)
+        if size < 8:  # короткий месяц: в группе меньше кланов, вылетает столько же снизу
+            up = min(up, size - 1)
+        if place <= up:
+            return league_at(min(r + 1, 21))
+        if place > size - down:
+            return league_at(r - 1)
+        return was
+    return now or was
 
 
 def league_ru(name):
@@ -732,9 +867,17 @@ def season_tables(S):
     done = [r for r in round_rows if r["state"] in ("Идёт", "Завершена")]
     attacks_possible = sum((r["team_size"] or 0) for r in done)
     attacks_used = sum(r["our_attacks"] for r in done)
+    season_league = league_ru(league_name)
+    league_next = league_after(S, ours_row.get("place"), len(standings_rows), season_league) if group.get("state") == "ended" else None
+    league_result = None
+    if league_next and season_league:
+        a, b = league_rank(season_league), league_rank(league_next)
+        if a is not None and b is not None:
+            league_result = "вылет" if b < a else "повышение" if b > a else "остались"
     clan_row = {
         "tag": CLAN, "name": clan.get("name"), "level": clan.get("clanLevel"),
-        "war_league": league_ru(league_name), "members": clan.get("members"),
+        "war_league": season_league, "league_after": league_next, "league_result": league_result,
+        "members": clan.get("members"),
         "war_wins": clan.get("warWins"), "win_streak": clan.get("warWinStreak"),
         "war_log_public": bool(clan.get("isWarLogPublic")),
         "season": season, "season_name": month_ru(season),
@@ -1015,6 +1158,9 @@ def compute_tables(month=None):
     tables.update(mt)
     tables["defenses"] = defense
     tables["ranked"] = ranked_tables(month)
+    tables["clan_month"] = clan_month_table(month)
+    tour = tournament_data()
+    tables["tournament"] = [tour] if tour else []
     best = (tables["monthly"] or [None])[0]
     m0, m1 = month_window(month)
     tables["month"] = [{
@@ -1631,7 +1777,7 @@ CHROMES = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
            "/Applications/Chromium.app/Contents/MacOS/Chromium", "/usr/bin/google-chrome", "/usr/bin/chromium"]
 SITE_SETS = ("clan", "standings", "rounds", "players", "attacks", "history", "monthly", "kv", "wars", "ranked",
-             "month", "defenses", "month_attacks")
+             "month", "defenses", "month_attacks", "clan_month", "tournament")
 _REFRESH_LOCK = __import__("threading").Lock()
 
 
@@ -1660,14 +1806,23 @@ def site_log(text):
         pass
 
 
+_LEAGUE_NOW = {}
+
+
 def site_bundle(month=None):
     tables, month, fetched = compute_tables(month)
     data = {k: tables.get(k, []) for k in SITE_SETS}
+    months = available_months()
+    cl = (tables.get("clan") or [{}])[0] or {}
+    if months and month == max(months) and cl:
+        # лига клана сейчас: после завершённого сезона его итог (игра меняет лигу клана не сразу), иначе лига идущего сезона
+        _LEAGUE_NOW["v"] = cl.get("league_after") or cl.get("war_league")
     data["defenses"] = [d for d in data["defenses"] if d.get("type") == "ЛВК"]  # оборона в КВ не важна
     data["month_attacks"] = [a for a in data["month_attacks"] if a.get("type") == "КВ"]  # атаки ЛВК уже есть в attacks
     clan = (load_json(os.path.join(DATA, "clan.json")) or {}).get("clan") or {}
     return {"tables": data, "meta": {"month": month, "months": available_months(), "fetched_at": fetched,
                                      "chrome": bool(chrome_path()), "clan": CLAN, "clan_name": clan.get("name"),
+                                     "league_now": _LEAGUE_NOW.get("v") or league_ru((clan.get("warLeague") or {}).get("name")),
                                      "lan_url": lan_url(), "badge": bool((clan.get("badgeUrls") or {}).get("medium"))}}
 
 
@@ -1821,7 +1976,7 @@ def serve(port=None):
                     site_log("GET " + path + ("?month=" + month if month else ""))
                     restart_if_updated()
                 if path == "/":
-                    page = open(os.path.join(SITE, "index.html"), encoding="utf-8").read()
+                    page = page_template()
                     data = json.dumps(site_bundle(month), ensure_ascii=False).replace("<", "\\u003c")
                     self.send(200, page.replace("__LVK_DATA__", data), "text/html; charset=utf-8")
                 elif path in ("/badge.png", "/favicon.ico"):
@@ -1982,12 +2137,43 @@ def unpack_data(path):
     print("История восстановлена: %d файлов" % len(members))
 
 
+def page_template():
+    """index.html сайта со встроенным кодом вкладки «Турнир» (site/tournament.js)."""
+    page = open(os.path.join(SITE, "index.html"), encoding="utf-8").read()
+    js_path = os.path.join(SITE, "tournament.js")
+    js = open(js_path, encoding="utf-8").read().replace("</", "<\\/") if os.path.exists(js_path) else ""
+    return page.replace("/*__TOURNAMENT_JS__*/", js, 1)
+
+
+TOURNAMENT_FILE = os.path.join(ROOT, "tournament", "data.json")
+
+
+def tournament_data():
+    """Турнир из репозитория: его пишет организатор прямо с сайта, файл зашифрован ключом сайта.
+    Для сборки без пароля (страницы для PDF) ключ берётся из TOUR_PASSWORD."""
+    env = load_json(TOURNAMENT_FILE)
+    if not env:
+        return None
+    if env.get("plain"):
+        return env["plain"]
+    pw = os.environ.get("TOUR_PASSWORD") or os.environ.get("SITE_PASSWORD") or ""
+    if not pw or not env.get("ct"):
+        return None
+    try:
+        key = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), enc_salt(), ENC_ITER, 32)
+        blob = base64.b64decode(env["iv"]) + base64.b64decode(env["ct"])
+        return json.loads(decrypt_bytes(key, blob).decode("utf-8"))
+    except Exception as e:
+        print("Турнир не расшифровался: %s" % e)
+        return None
+
+
 def static(out_dir=None):
     """Сайт для GitHub Pages: index.html с текущим месяцем и страница YYYY-MM.html на каждый месяц.
     Данные вшиты в страницы, сервер не нужен. PDF делает сам браузер (кнопка «Экспорт в PDF»)."""
     out_dir = os.path.abspath(out_dir or os.path.join(ROOT, "_site"))
     os.makedirs(out_dir, exist_ok=True)
-    page = open(os.path.join(SITE, "index.html"), encoding="utf-8").read()
+    page = page_template()
     repo = os.environ.get("GITHUB_REPOSITORY") or CFG.get("github_repo")
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
     repo_url = "%s/%s" % (server, repo) if repo else None
@@ -2040,13 +2226,13 @@ def static_pdfs(site_dir, plain_dir):
             src = os.path.join(plain, month + ".html")
             if not os.path.exists(src):
                 continue
-            for kind in ("all", "cwl"):
+            for kind in ("all", "cwl", "tour"):
                 try:
                     page.goto("file://%s?pdf=%s" % (src, kind))
                     page.wait_for_function("window.__pdfReady === true", timeout=60000)
                     sections = page.evaluate("window.__pdfSections()")
                     if not sections:
-                        continue  # в этом месяце не было ЛВК
+                        continue  # в этом месяце не было ЛВК (или турнира)
                     if not page.evaluate("window.__pdfInfo.fontsOk"):
                         print("PDF %s %s: шрифты Sofia Sans не загрузились, будут запасные" % (month, kind))
                     writer = PdfWriter()
