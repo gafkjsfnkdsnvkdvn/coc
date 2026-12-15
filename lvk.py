@@ -1096,6 +1096,7 @@ def ranked_tables(month):
                                                      "" if w["done"] else " (идёт)") for w in per),
             "ranked_seen": len(seen),
             "ranked_avg_stars": round(sum(b.get("stars", 0) for b in seen) / float(len(seen)), 2) if seen else None,
+            "ranked_avg_pct": r1(sum(b.get("destructionPercentage", 0) for b in seen) / float(len(seen))) if seen else None,
             "ranked_three_rate": round(100.0 * sum(1 for b in seen if b.get("stars") == 3) / len(seen)) if seen else None,
             "activity": ("Не играет" if not att else "Активный" if (use or 0) >= 80 else
                          "Средне" if (use or 0) >= 40 else "Мало играет")})
