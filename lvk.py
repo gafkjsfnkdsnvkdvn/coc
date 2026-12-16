@@ -2227,7 +2227,7 @@ def static_pdfs(site_dir, plain_dir):
             src = os.path.join(plain, month + ".html")
             if not os.path.exists(src):
                 continue
-            for kind in ("all", "cwl", "tour"):
+            for kind in ("all", "cwl"):  # PDF турнира рисует сам сайт по кнопке, из свежего файла турнира
                 try:
                     page.goto("file://%s?pdf=%s" % (src, kind))
                     page.wait_for_function("window.__pdfReady === true", timeout=60000)
