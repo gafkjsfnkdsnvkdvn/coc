@@ -63,8 +63,34 @@ window.LVKTournament = function (api) {
   const showMode = () => lsGet(SHOW_KEY, 'sessionStorage') === '1';
   const live = () => !api.pdfMode() && !api.print();
   const org = () => !!token() && live() && !showMode();
-  function btn(text, onclick, cls, attrs) { return h('button', Object.assign({class: 'btn ' + (cls || ''), type: 'button', onclick}, attrs || {}), text); }
-  const toast = (text, kind) => api.setMsg(text, kind);
+  function btn(text, onclick, cls, attrs) {  // кнопка, которая сохраняет, на время сохранения неактивна: второе нажатие ничего не ломает
+    const b = h('button', Object.assign({class: 'btn ' + (cls || ''), type: 'button'}, attrs || {}), text);
+    b.addEventListener('click', (e) => {
+      if (b.getAttribute('aria-busy') === 'true') return;
+      const r = onclick ? onclick(e) : null;
+      if (r && typeof r.then === 'function') {
+        b.setAttribute('aria-busy', 'true'); b.disabled = true;
+        r.catch(() => {}).then(() => { b.removeAttribute('aria-busy'); b.disabled = false; });
+      }
+    });
+    return b;
+  }
+  let TOAST = null, toastTimer = 0;
+  function toast(text, kind) {  // строка над вкладкой, плашка внизу экрана и, если открыто окно, сообщение прямо в окне
+    api.setMsg(text, kind);
+    const dlgs = document.querySelectorAll('dialog.tr-dlg[open]'), dlg = dlgs[dlgs.length - 1];
+    if (dlg) {
+      let m = dlg.querySelector('.tr-dlg-msg');
+      if (!m) { m = h('p', {class: 'tr-dlg-msg', role: 'alert'}); const b = dlg.querySelector('.tr-dlg-b'); if (b) b.prepend(m); }
+      m.className = 'tr-dlg-msg ' + (kind || '');
+      m.textContent = text;
+    }
+    if (!TOAST || !TOAST.isConnected) { TOAST = h('div', {class: 'tr-toast', role: 'status', 'aria-live': 'polite'}); document.body.appendChild(TOAST); }
+    TOAST.className = 'tr-toast on ' + (kind || '');
+    TOAST.textContent = text;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => TOAST.classList.remove('on'), kind === 'err' ? 9000 : kind === 'busy' ? 20000 : 3200);
+  }
   const dl = (iso) => iso ? new Date(iso).toLocaleString('ru-RU', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'}) : '';
 
   // ---------- данные
@@ -92,7 +118,15 @@ window.LVKTournament = function (api) {
   const heroOf = (name) => (equipFlat().find((x) => x.name === name) || {}).hero || '';
   function embedded() { const x = T('tournament')[0]; return x && Array.isArray(x.tournaments) ? normalize(JSON.parse(JSON.stringify(x))) : null; }
   const selMonth = () => (api.meta().month || api.currentMonth());
-  function tourOf(month) { const list = ((DATA && DATA.tournaments) || []).filter((t) => t.month === month); return list[list.length - 1] || null; }
+  const toursOf = (month) => ((DATA && DATA.tournaments) || []).filter((t) => t.month === month);
+  function tourOf(month) { const list = toursOf(month); return list.find((t) => t.id === ui.pickId) || list[list.length - 1] || null; }
+  function tourSwitch(month, t) {  // если в месяце несколько турниров: переключатель над шапкой
+    const list = toursOf(month);
+    if (list.length < 2 || printing()) return null;
+    return h('div', {class: 'tr-rsw tr-tsw no-print', role: 'group', 'aria-label': 'Турниры месяца'}, list.map((x, i) =>
+      h('button', {class: 'tr-chipbtn', type: 'button', 'aria-pressed': x === t ? 'true' : 'false', onclick: () => { ui.pickId = x.id; ui.view = 'overview'; rerender(); }},
+        '№' + (i + 1) + (x.stage === 'done' && x.champion ? ', чемпион ' + nameOf(x, x.champion) : x.stage === 'setup' ? ', готовится' : ', идёт'))));
+  }
 
   // ---------- участники и форматы турнира
   const effFormat = (t) => t.format === 'any' ? (t.formatPick || null) : t.format;
@@ -222,11 +256,21 @@ window.LVKTournament = function (api) {
     return rows.sort(cmpRow);
   }
   const byesMatter = (t) => !!(t.layout && t.layout.kind !== 'ko' && t.layout.byes);
+  function staleTb(t, m) {  // несыгранная переигровка, у участников которой больше нет равенства (результат группы поправили)
+    if (!m || m.st !== 'tb' || mWinner(m) || m.tech) return false;
+    const g = t.groups.find((x) => x.id === m.grp);
+    if (!g) return true;
+    const by = Object.fromEntries(groupRows(t, g).map((r) => [r.id, r]));
+    const ids = [...new Set(t.matches.filter((x) => x.st === 'tb' && x.grp === m.grp && (x.tbr || 1) === (m.tbr || 1)).flatMap((x) => [x.a, x.b]))];
+    const r0 = by[ids[0]];
+    return !ids.every((id) => by[id] && r0 && !by[id].dq && same3(by[id], r0));
+  }
+  const liveMatch = (t, m) => !staleTb(t, m);
   function groupInfo(t, g) {
     const rows = groupRows(t, g);
     const gm = t.matches.filter((m) => m.st === 'g' && m.grp === g.id);
     const played = gm.filter((m) => mWinner(m)).length, done = played === gm.length;
-    const tbOpen = t.matches.some((m) => m.st === 'tb' && m.grp === g.id && !mWinner(m));
+    const tbOpen = t.matches.some((m) => m.st === 'tb' && m.grp === g.id && !mWinner(m) && !staleTb(t, m));
     const need = [];  // равенства, которые решает переигровка: граница 2 и 3 места, а если есть пропуски раунда, ещё и 1 и 2 места
     if (done) {
       const alive = rows.filter((r) => !r.dq);
@@ -278,30 +322,54 @@ window.LVKTournament = function (api) {
     }
     return {ids: q.map((x) => x.id), size, byes, byeIds: sure.map((x) => x.id), tie, grp: Object.fromEntries(q.map((x) => [x.id, x.grp])), q};
   }
-  function feasible(slots, cand, grp) {  // можно ли расставить остальных без пар из одной группы
+  function clash(slots, i, c, grp) {  // c на месте i встретит своего из группы в первом же бою?
+    if (!grp[c]) return false;
+    const pj = slots[i ^ 1];
+    if (pj && pj !== 'BYE' && grp[pj] === grp[c]) return true;
+    const sp = ((i >> 1) ^ 1) * 2, s1 = slots[sp], s2 = slots[sp + 1];  // соседняя пара: если там пропуск, её игрок и есть первый соперник
+    const byeP = s1 === 'BYE' ? s2 : s2 === 'BYE' ? s1 : '';
+    return !!(byeP && grp[byeP] === grp[c]);
+  }
+  function feasible(slots, cand, grp, budget) {  // можно ли расставить остальных без встреч своих из группы в первом бою
+    budget = budget || {n: 20000};
+    if (--budget.n < 0) return true;  // слишком долго считать: не мешаем жеребьёвке
     const i = slots.indexOf('');
     if (i < 0) return true;
-    const pj = slots[i ^ 1];
     for (let k = 0; k < cand.length; k++) {
       const c = cand[k];
-      if (pj && pj !== 'BYE' && grp[c] && grp[c] === grp[pj]) continue;
+      if (clash(slots, i, c, grp)) continue;
       slots[i] = c;
-      const ok = feasible(slots, cand.filter((_, x) => x !== k), grp);
+      const ok = feasible(slots, cand.filter((_, x) => x !== k), grp, budget);
       slots[i] = '';
       if (ok) return true;
     }
     return false;
   }
+  function placeByes(slots, byeAt, ids, grp) {  // по порядку посева, но двое из одной группы с пропусками не встречаются во втором раунде
+    let budget = 20000;
+    const go = (k, left) => {
+      if (k >= byeAt.length) return true;
+      if (--budget < 0) return false;
+      const i = byeAt[k];
+      for (let j = 0; j < left.length; j++) {
+        if (clash(slots, i, left[j], grp)) continue;
+        slots[i] = left[j];
+        if (go(k + 1, left.filter((_, x) => x !== j))) return true;
+        slots[i] = '';
+      }
+      return false;
+    };
+    if (!go(0, ids.slice())) byeAt.forEach((i, k) => { slots[i] = ids[k]; });  // по-другому никак: строго по посеву
+  }
   function allowedFor(slots, i, cand, grp) {
-    const pj = slots[i ^ 1];
     const ok = cand.filter((c) => {
-      if (pj && pj !== 'BYE' && grp[c] && grp[c] === grp[pj]) return false;
+      if (clash(slots, i, c, grp)) return false;
       slots[i] = c;
       const f = feasible(slots, cand.filter((x) => x !== c), grp);
       slots[i] = '';
       return f;
     });
-    return ok.length ? ok : cand;  // по-другому никак: тогда пара из одной группы разрешена
+    return ok.length ? ok : cand;  // по-другому никак: тогда встреча своих из группы разрешена
   }
   function poMatch(t, r, i) {
     const id = 'p' + r + '-' + i, m = t.matches.find((x) => x.id === id);
@@ -315,9 +383,12 @@ window.LVKTournament = function (api) {
     if (m.a === 'BYE') return m.b || '';
     if (m.b === 'BYE') return m.a || '';
     if (!m.a || !m.b) return '';
-    if (isDq(t, m.a) !== isDq(t, m.b)) return isDq(t, m.a) ? m.b : m.a;  // дисквалифицированный выбывает
     const w = mWinner(m);
-    return w ? m[w] : '';
+    if (w) return m[w];  // сыгранный бой остаётся как сыгран, даже если игрок потом выбыл
+    const da = isDq(t, m.a), db = isDq(t, m.b);
+    if (da && db) return 'BYE';  // выбыли оба: дальше без боя проходит соперник по следующему раунду
+    if (da !== db) return da ? m.b : m.a;  // выбывший отдаёт оставшиеся бои
+    return '';
   }
   const poRounds = (t) => Math.round(Math.log2(t.playoff.size));
   function poChampion(t) {
@@ -414,6 +485,7 @@ window.LVKTournament = function (api) {
   async function doCommit(message, mutate) {
     LAST_FAIL = '';
     if (!token()) { LAST_FAIL = 'Сначала подключи запись: «Вход для организатора» во вкладке «Турнир».'; toast(LAST_FAIL, 'err'); return false; }
+    if (STALE) { LAST_FAIL = 'Подожди пару секунд: загружаю свежую версию турнира.'; toast(LAST_FAIL, 'err'); return false; }
     BUSY = true;
     toast('Сохраняю: ' + message + '…', 'busy');
     let ok = false;
@@ -444,7 +516,7 @@ window.LVKTournament = function (api) {
     rerender();  // сбой отрисовки больше не выглядит как несохранённый результат: rerender ловит его сам
     return ok;
   }
-  let STALE_TRIES = 0;
+  let STALE_TRIES = 0, STALE = false, FETCHED = false;  // STALE: на руках версия старше той, что это устройство само сохранило
   function maybeFetch(force) {
     if (!live() || FETCHING || !repo()) return;
     if (!force && Date.now() - LAST < 60000) return;
@@ -453,16 +525,22 @@ window.LVKTournament = function (api) {
       // GitHub иногда пару секунд после записи отдаёт прошлую версию: её не показываем поверх только что сохранённой,
       // а если это устройство само записало версию новее (страницу обновили сразу после сохранения), перечитываем чуть позже
       const got = Number(res.data.rev) || 0, mine = Math.max(DATA && SHA ? Number(DATA.rev) || 0 : 0, Number(lsGet(REV_KEY)) || 0);
-      if (got < mine && STALE_TRIES < 6) {
+      const have = DATA && SHA ? Number(DATA.rev) || 0 : -1;  // версия, которую мы сами скачали или сохранили
+      if (got < mine && have >= mine) { STALE_TRIES = 0; STALE = false; NOTE = ''; }  // у нас уже свежая, GitHub догонит
+      else if (got < mine && STALE_TRIES < 6) {
         STALE_TRIES++;
         if (!DATA) { DATA = res.data; SHA = res.sha; }
+        STALE = true;
         NOTE = 'GitHub ещё отдаёт прошлую версию турнира, через пару секунд загружу свежую.';
         setTimeout(() => maybeFetch(true), 2500);
-      } else { DATA = res.data; SHA = res.sha; STALE_TRIES = 0; NOTE = ''; }
+      } else {
+        if (got < mine) lsSet(REV_KEY, String(got));  // свежей так и не дождались: берём что есть и больше не ждём
+        DATA = res.data; SHA = res.sha; STALE_TRIES = 0; STALE = false; NOTE = '';
+      }
       ERR = '';
     })
-      .catch((e) => { if (!DATA) DATA = embedded() || emptyData(); NOTE = 'Свежие данные не загрузились (' + e.message + '), показано состояние на момент сборки сайта.'; })
-      .finally(() => { FETCHING = null; rerender(); });
+      .catch((e) => { STALE = false; if (!DATA) DATA = embedded() || emptyData(); NOTE = 'Свежие данные не загрузились (' + e.message + '), показано состояние на момент сборки сайта.'; })
+      .finally(() => { FETCHING = null; FETCHED = true; rerender(); });
   }
   function rerender() {
     if (!ROOT || !ROOT.isConnected) return;
@@ -681,9 +759,10 @@ window.LVKTournament = function (api) {
   }
   function createTour(month) {
     const id = 't' + Date.now().toString(36);
-    commit('новый турнир', (d) => {
+    return commit('новый турнир', (d) => {
       if (d.tournaments.some((t) => t.month === month && t.stage !== 'done')) return false;
-      d.tournaments.push({id, month, title: 'Турнир, ' + api.monthName(month).toLowerCase(), created_at: nowIso(), stage: 'setup', players: [], entrants: [], groups: [],
+      const nIn = d.tournaments.filter((x) => x.month === month).length;
+      d.tournaments.push({id, month, title: (nIn ? 'Турнир №' + (nIn + 1) : 'Турнир') + ', ' + api.monthName(month).toLowerCase(), created_at: nowIso(), stage: 'setup', players: [], entrants: [], groups: [],
         matches: [], dq: [], log: [], exclude: [], extras: {}, deadlines: {}, format: null, formatPick: null, layout: null, playoff: null});
       return true;
     });
@@ -825,8 +904,14 @@ window.LVKTournament = function (api) {
     const slots = Array(size).fill(''), byeAt = [];
     for (let seed = 1; seed <= plan.byes; seed++) { const i = pos.indexOf(seed); slots[i ^ 1] = 'BYE'; byeAt.push(i); }
     // кто пропускает первый раунд: без групп решает случай, после групп лучшие по месту, при полном равенстве на границе случай
-    const byeIds = ko ? shuffle(plan.ids).slice(0, plan.byes) : plan.byeIds.concat(plan.tie ? shuffle(plan.tie.ids).slice(0, plan.tie.count) : []);
-    byeAt.forEach((i, k) => { slots[i] = byeIds[k]; });
+    let byeIds = ko ? shuffle(plan.ids).slice(0, plan.byes) : plan.byeIds.concat(plan.tie ? shuffle(plan.tie.ids).slice(0, plan.tie.count) : []);
+    if (!ko && plan.q) {  // порядок посева среди полностью равных решает случай, а не алфавит
+      const qi = Object.fromEntries(plan.q.map((x) => [x.id, x])), out = [];
+      let blk = [];
+      byeIds.forEach((id, k) => { const a = qi[id], b = qi[byeIds[k - 1]]; if (blk.length && !(a && b && a.place === b.place && sameAvg(a, b))) { out.push(...shuffle(blk)); blk = []; } blk.push(id); });
+      byeIds = out.concat(shuffle(blk));
+    }
+    placeByes(slots, byeAt, byeIds, plan.grp);
     let pool = plan.ids.filter((id) => !byeIds.includes(id));
     for (let i = slots.indexOf(''); i >= 0; i = slots.indexOf('')) {  // остальные по одному, только подходящие: из одной группы в первом раунде не встречаются
       const c = allowedFor(slots, i, pool, plan.grp), pick = c[rnd(c.length)];
@@ -893,7 +978,7 @@ window.LVKTournament = function (api) {
     const n = t.entrants.filter((e) => sl.includes(e.id)).length;
     return Object.assign({mode: 'pairs', title: t.layout.kind === 'ko' ? 'Жеребьёвка сетки' : 'Жеребьёвка плей-офф',
       sub: roundName(size, 1) + ', ' + n + ' ' + (isTeam(t) ? plural(n, 'команда', 'команды', 'команд') : plural(n, 'участник', 'участника', 'участников')),
-      round: roundName(size, 1), pool: t.entrants.filter((e) => sl.includes(e.id)).map((e) => e.name), pairs}, more || {});
+      round: roundName(size, 1), size, pool: t.entrants.filter((e) => sl.includes(e.id)).map((e) => e.name), pairs}, more || {});
   }
   function groupsShowCfg(t, more) {
     const groups = t.groups.map((g, gi) => ({id: g.id, gi, names: g.ids.map((id) => nameOf(t, id))}));
@@ -933,9 +1018,14 @@ window.LVKTournament = function (api) {
     const board = h('div', {class: 'tr-show-board tr-show-board-' + cfg.mode});
     const foot = h('div', {class: 'tr-show-foot'});
     const flash = h('div', {class: 'tr-show-flash', 'aria-hidden': 'true'});
-    const ov = h('div', {class: 'tr-show tr-show-' + cfg.mode, role: 'dialog', 'aria-modal': 'true', 'aria-label': cfg.title},
-      flash, h('div', {class: 'tr-show-top'}, h('div', {class: 'tr-show-t'}, h('span', {class: 'tr-show-kick' + (cfg.replay ? '' : ' tr-show-live'), text: cfg.replay ? 'Повтор' : 'Прямой эфир'}), h('h2', {text: cfg.title}), h('p', {text: cfg.sub})), h('div', {class: 'tr-show-tools'}, skipB, closeX)),
+    const nSteps = cfg.mode === 'groups' ? cfg.steps.length : cfg.pairs.length;
+    const prog = nSteps <= 40 ? h('div', {class: 'tr-show-prog', 'aria-hidden': 'true'}, Array.from({length: nSteps}, () => h('i'))) : null;
+    const wideBr = cfg.mode === 'pairs' && cfg.size >= 4 && !!(window.matchMedia && matchMedia('(min-width: 980px)').matches);
+    const ov = h('div', {class: 'tr-show tr-show-' + cfg.mode + (wideBr ? ' tr-show-wide' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': cfg.title},
+      flash, h('div', {class: 'tr-show-top'}, h('div', {class: 'tr-show-t'}, h('span', {class: 'tr-show-kick' + (cfg.replay ? '' : ' tr-show-live'), text: cfg.replay ? 'Повтор' : 'Прямой эфир'}), h('h2', {text: cfg.title}), h('p', {text: cfg.sub})), prog, h('div', {class: 'tr-show-tools'}, skipB, closeX)),
       stage, board, foot, liveEl);
+    const step = (k) => { if (prog && prog.children[k]) prog.children[k].classList.add('on'); };
+    if (wideBr) board.className = 'tr-show-board tr-show-board-br';
     function fastForward() { skip = true; ov.classList.add('ff'); waiters.forEach((f) => f()); waiters.clear(); anims.forEach((a) => { try { a.finish(); } catch (e) {} }); }
     function close() {
       if (closed) return;
@@ -971,6 +1061,28 @@ window.LVKTournament = function (api) {
         board.append(h('div', {class: 'tr-show-grp', style: '--g:' + gcol(g.gi)}, h('div', {class: 'tr-show-gh'}, h('span', {class: 'tr-gb', text: g.id}), h('b', {text: 'Группа ' + g.id})), h('ul', null, slots), t1));
         return {slots, t1};
       });
+    } else if (wideBr) {
+      const size = cfg.size, R = Math.round(Math.log2(size));
+      const br = h('div', {class: 'tr-br tr-show-br' + (size >= 32 ? ' tr-s32' : size >= 16 ? ' tr-s16' : ''), style: '--cols:' + R});
+      for (let r = 1; r <= R; r++) br.append(h('div', {class: 'tr-br-h', style: 'grid-column:' + r}, h('b', {text: roundName(size, r)})));
+      br.append(h('div', {class: 'tr-br-h', style: 'grid-column:' + (R + 1)}, h('b', {text: 'Чемпион'})));
+      const cards = {};
+      for (let r = 1; r <= R; r++) {
+        const n = size / Math.pow(2, r), span = Math.pow(2, r - 1);
+        for (let i = 0; i < n; i++) {
+          const rows = [h('div', {class: 'tr-bc-p tr-noseed'}, h('bdi', {text: ''})), h('div', {class: 'tr-bc-p tr-noseed'}, h('bdi', {text: ''}))];
+          const card = h('div', {class: 'tr-bc tr-show-bc'}, rows);
+          cards[r + '-' + i] = {card, rows};
+          br.append(h('div', {class: ['tr-br-s', 'tr-out', r < R ? (i % 2 ? 'tr-bot' : 'tr-top') : 'tr-end', r > 1 ? 'tr-join' : ''].join(' '), style: 'grid-column:' + r + ';grid-row:' + (2 + i * span) + ' / span ' + span}, card));
+        }
+      }
+      const cup = h('div', {class: 'tr-cup'}, svgEl(ICON.cup), h('b', {text: 'Кубок'}));
+      br.append(h('div', {class: 'tr-br-s', style: 'grid-column:' + (R + 1) + ';grid-row:2 / span ' + (size / 2)}, cup));
+      board.append(br);
+      boardItems = cfg.pairs.map((p) => {
+        const c = cards['1-' + (p.n - 1)];
+        return {bracket: true, c, up: cards['2-' + ((p.n - 1) >> 1)], side: (p.n - 1) % 2, br, cup};
+      });
     } else {
       boardItems = cfg.pairs.map((p) => {
         const el = h('div', {class: 'tr-show-pair' + (p.bye ? ' tr-show-bye' : '')},
@@ -981,16 +1093,24 @@ window.LVKTournament = function (api) {
       });
     }
     const fillPair = (i) => {
-      const p = cfg.pairs[i], el = boardItems[i];
-      el.querySelector('.tr-show-pa').textContent = p.a;
-      el.querySelector('.tr-show-pb').textContent = p.bye ? 'сразу во 2-й раунд' : p.b;
-      el.classList.add('on');
-      return el;
+      const p = cfg.pairs[i], it = boardItems[i];
+      step(i);
+      if (it && it.bracket) {
+        it.c.rows[0].querySelector('bdi').textContent = p.a;
+        it.c.rows[1].querySelector('bdi').textContent = p.bye ? 'без боя' : p.b;
+        it.c.card.classList.add('on');
+        if (p.bye) { it.c.card.classList.add('tr-show-free'); if (it.up) { it.up.rows[it.side].querySelector('bdi').textContent = p.a; it.up.card.classList.add('on'); } }
+        return it.c.card;
+      }
+      it.querySelector('.tr-show-pa').textContent = p.a;
+      it.querySelector('.tr-show-pb').textContent = p.bye ? 'сразу во 2-й раунд' : p.b;
+      it.classList.add('on');
+      return it;
     };
     async function vsCard(p, i, total) {
       const plateA = h('div', {class: 'tr-vs-plate tr-vs-a', style: p.ga ? '--g:' + gColor(p.ga) : null}, h('bdi', {class: 'tr-vs-n', text: ''}), p.ga ? h('span', {class: 'tr-vs-g', text: 'группа ' + p.ga}) : null);
       const plateB = h('div', {class: 'tr-vs-plate tr-vs-b' + (p.bye ? ' tr-vs-free' : ''), style: p.gb ? '--g:' + gColor(p.gb) : null}, h('bdi', {class: 'tr-vs-n', text: ''}), p.gb ? h('span', {class: 'tr-vs-g', text: 'группа ' + p.gb}) : null);
-      const mid = h('div', {class: 'tr-vs-x' + (p.bye ? ' tr-vs-pass' : '')}, cfg.mode === 'teams' ? '+' : p.bye ? 'Проход' : 'VS');
+      const mid = h('div', {class: 'tr-vs-x' + (p.bye ? ' tr-vs-pass' : '')}, h('span', {text: cfg.mode === 'teams' ? '+' : p.bye ? 'Проход' : 'VS'}));
       const label = h('div', {class: 'tr-vs-k', text: (cfg.mode === 'teams' ? 'Команда ' : 'Пара ') + p.n + ' из ' + total});
       const card = h('div', {class: 'tr-vs'}, label, h('div', {class: 'tr-vs-row'}, plateA, mid, plateB));
       const nA = plateA.querySelector('.tr-vs-n'), nB = plateB.querySelector('.tr-vs-n');
@@ -1026,6 +1146,7 @@ window.LVKTournament = function (api) {
       to.style.opacity = '';
       await anim(to, [{transform: 'translateY(10px)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 180});
       say(s.name + ', группа ' + g.id);
+      step(cfg.steps.indexOf(s));
       const slot = boardItems[s.gi].slots[s.k];
       slot.querySelector('bdi').textContent = s.name;
       slot.classList.add('on');
@@ -1034,13 +1155,14 @@ window.LVKTournament = function (api) {
     const restLine = (g) => g.rest && g.rest.length ? h('div', {class: 'tr-show-t1r'}, 'Отдыхает: ', g.rest.map((nm, i) => [i ? ', ' : '', h('bdi', {text: nm})])) : null;
     function fillAll() {
       if (cfg.mode === 'groups') {
-        cfg.steps.forEach((s) => { const sl = boardItems[s.gi].slots[s.k]; sl.querySelector('bdi').textContent = s.name; sl.classList.add('on'); });
+        cfg.steps.forEach((s, k) => { const sl = boardItems[s.gi].slots[s.k]; sl.querySelector('bdi').textContent = s.name; sl.classList.add('on'); step(k); });
         cfg.tour1.forEach((g) => { boardItems[g.gi].t1.replaceChildren(h('span', {class: 'tr-show-t1k', text: '1-й тур'}), ...g.pairs.map(([a, b]) => h('div', {class: 'tr-show-t1p'}, h('bdi', {text: a}), h('i', {text: 'vs'}), h('bdi', {text: b}))), ...[restLine(g)].filter(Boolean)); });
       } else cfg.pairs.forEach((p, i) => fillPair(i));
     }
     function finale(ok, msg) {
       skipB.hidden = true; closeX.hidden = false;
       fillAll();
+      if (ok && wideBr) board.querySelector('.tr-show-br').classList.add('lit');
       const title = !ok ? 'Не сохранилось' : cfg.replay ? 'Вот так прошла жеребьёвка' : cfg.mode === 'teams' ? 'Команды готовы' : 'Жеребьёвка готова';
       const end = h('div', {class: 'tr-show-end' + (ok ? '' : ' bad')}, h('h3', {text: title}), msg ? h('p', {text: msg}) : null);
       stage.replaceChildren(end);
@@ -1095,6 +1217,7 @@ window.LVKTournament = function (api) {
     if (m.st === 'g' || m.st === 'tb') return t.stage === 'groups';
     if (m.st === 'po') {
       if (!m.a || !m.b || m.a === 'BYE' || m.b === 'BYE') return false;
+      if ((isDq(t, m.a) || isDq(t, m.b)) && !mWinner(m)) return false;  // бой с выбывшим засчитан технически
       if (m.rnd >= poRounds(t)) return true;
       const next = poMatch(t, m.rnd + 1, m.pos >> 1);
       return !(next.games || []).length && !next.tech;
@@ -1110,13 +1233,20 @@ window.LVKTournament = function (api) {
     const replay = !!(last && !gameWinner(last));
     dialog(na + ' против ' + nb, (body, close) => {
       const prev = last && gameWinner(last) && !m.tech ? last : null;  // «Изменить»: начинаем с того, что уже внесено
+      let ready = false;
+      const upd = () => { if (ready) showVerdict(); };
       const sideInputs = (label, members, pv) => {
         const rows = (members || [null]).map((pid, idx) => {
           const st = h('div', {class: 'tr-stars', role: 'group', 'aria-label': 'звёзды'});
           let val = null;
-          const bs = [0, 1, 2, 3].map((n) => { const b = h('button', {type: 'button', class: 'btn sm', text: n + '★', 'aria-pressed': 'false'}); b.addEventListener('click', () => { val = n; bs.forEach((x, k) => { x.classList.toggle('sel', k === n); x.setAttribute('aria-pressed', k === n ? 'true' : 'false'); }); }); return b; });
-          st.append(...bs);
           const pc = h('input', {type: 'number', min: 0, max: 100, step: 1, class: 'tr-in tr-num', placeholder: '%', inputmode: 'numeric', 'aria-label': 'процент разрушения'});
+          const bs = [0, 1, 2, 3].map((n) => { const b = h('button', {type: 'button', class: 'btn sm', text: n + '★', 'aria-pressed': 'false'}); b.addEventListener('click', () => {
+            val = n; bs.forEach((x, k) => { x.classList.toggle('sel', k === n); x.setAttribute('aria-pressed', k === n ? 'true' : 'false'); });
+            if (n === 3) pc.value = 100; else if (Number(pc.value) === 100) pc.value = '';  // 3★ бывает только при 100%
+            upd();
+          }); return b; });
+          pc.addEventListener('input', () => { if (pc.value !== '' && Number(pc.value) === 100 && val !== 3) bs[3].click(); upd(); });
+          st.append(...bs);
           const init = pv ? (members ? (pv.parts || [])[idx] : pv) : null;
           if (init && init.s !== undefined) { bs[Number(init.s)] && bs[Number(init.s)].click(); pc.value = init.p; }
           return {el: h('div', {class: 'tr-att'}, pid ? h('span', {class: 'tr-att-n', text: pname(t, pid)}) : null, st, h('label', {class: 'tr-lbl'}, pc, ' %')), get: () => ({s: val, p: pc.value === '' ? null : Number(pc.value)})};
@@ -1138,6 +1268,16 @@ window.LVKTournament = function (api) {
         if (parts.some((x) => x.p < 0 || x.p > 100 || (x.s === 3) !== (x.p === 100) || (x.s === 2 && x.p < 50) || (x.s === 0 && x.p >= 50))) return 'bad';
         return parts.length > 1 ? {s: parts.reduce((a, x) => a + x.s, 0), p: parts.reduce((a, x) => a + x.p, 0), parts} : parts[0];
       };
+      const verdict = h('p', {class: 'tr-verdict', 'aria-live': 'polite'});
+      function showVerdict() {
+        const a = collect(A), b = collect(Bs);
+        verdict.className = 'tr-verdict';
+        if (!a || !b) { verdict.textContent = ''; return; }
+        if (a === 'bad' || b === 'bad') { verdict.textContent = 'Проверь цифры: 3★ только при 100%, 2★ от 50%, 0★ меньше 50%.'; verdict.classList.add('bad'); return; }
+        const gw = gameWinner({a, b});
+        verdict.textContent = gw ? 'Победит ' + (gw === 'a' ? na : nb) + ': ' + fmtScore(gw === 'a' ? a : b) + ' против ' + fmtScore(gw === 'a' ? b : a) + '.' : 'Ничья (' + fmtScore(a) + ' и ' + fmtScore(b) + '), будет переигровка.';
+        verdict.classList.add(gw ? 'win' : 'draw');
+      }
       const save = btn('Сохранить результат', async () => {
         const a = collect(A), b = collect(Bs);
         if (!a || !b) { err.textContent = 'Выбери звёзды и впиши процент у обоих.'; return; }
@@ -1161,7 +1301,7 @@ window.LVKTournament = function (api) {
         });
         if (ok) close(); else save.disabled = false;
       }, 'primary');
-      const tech = (side) => btn('Тех. поражение: ' + (side === 'a' ? na : nb) + ' не пришёл', async () => {
+      const tech = (side) => btn('Не пришёл: ' + (side === 'a' ? na : nb), async () => {
         const win = side === 'a' ? 'b' : 'a';
         if (!confirm('Засчитать техническое поражение ' + (side === 'a' ? na : nb) + '?')) return;
         if (await commit('тех. поражение ' + (side === 'a' ? na : nb), (dd) => {
@@ -1180,11 +1320,24 @@ window.LVKTournament = function (api) {
         if (!confirm('Стереть все внесённые бои этой пары?')) return;
         if (await commit('очищен бой ' + na + ' против ' + nb, (dd) => { const x = findT(dd, t.id); const rec = x && x.matches.find((y) => y.id === m.id); if (!rec) return false; rec.games = []; rec.tech = null; logTo(x, 'Очищен бой ' + na + ' против ' + nb); if (x.stage === 'playoff' || x.stage === 'done') finalize(x); return true; })) close();
       }, 'sm') : null;
-      body.append(h('div', {class: 'tr-row'}, save), h('div', {class: 'tr-row tr-row-sm'}, tech('a'), tech('b'), clear));
+      const techRow = h('div', {class: 'tr-row tr-row-sm tr-tech', hidden: true}, h('span', {class: 'tr-small', text: 'Техническое поражение тому, кто не пришёл:'}), tech('a'), tech('b'));
+      body.append(verdict, h('div', {class: 'tr-row'}, save), h('div', {class: 'tr-row tr-row-sm'}, btn('Неявка…', () => { techRow.hidden = !techRow.hidden; }, 'sm'), clear), techRow);
+      ready = true;
+      showVerdict();
     }, {wide: true});
   }
+  function stillIn(t) {  // кто ещё не выбыл: в группах все, в плей-офф только не проигравшие
+    if (t.stage !== 'playoff' || !t.playoff) return t.entrants.filter((e) => !isDq(t, e.id));
+    const out = new Set(), R = poRounds(t);
+    t.playoff.slots.forEach((x) => { if (x && x !== 'BYE') out.add(x); });
+    for (let r = 1; r <= R; r++) for (let i = 0; i < t.playoff.size / Math.pow(2, r); i++) {
+      const m = poMatch(t, r, i), w = poWinner(t, r, i);
+      if (w && w !== 'BYE' && m.a && m.b && m.a !== 'BYE' && m.b !== 'BYE') out.delete(w === m.a ? m.b : m.a);
+    }
+    return t.entrants.filter((e) => out.has(e.id) && !isDq(t, e.id));
+  }
   function dqDialog(t) {
-    const alive = t.entrants.filter((e) => !isDq(t, e.id));
+    const alive = stillIn(t);
     dialog('Участник выбывает', (body, close) => {
       const sel = h('select', {class: 'tr-in'}, alive.map((e) => h('option', {value: e.id, text: e.name})));
       const why = h('select', {class: 'tr-in'}, h('option', {value: 'w', text: 'снялся сам (не может играть)'}), h('option', {value: 'd', text: 'дисквалификация за нарушение правил'}));
@@ -1244,7 +1397,7 @@ window.LVKTournament = function (api) {
     if (m.st === 'po') {
       if (m.a === 'BYE' || m.b === 'BYE') return 'bye';
       if (!m.a || !m.b) return 'tbd';
-      if (!m.tech && isDq(t, m.a) !== isDq(t, m.b)) return 'tech';
+      if (!m.tech && !mWinner(m) && (isDq(t, m.a) || isDq(t, m.b))) return 'tech';
     }
     if (m.tech) return 'tech';
     if (mWinner(m)) return 'done';
@@ -1308,7 +1461,7 @@ window.LVKTournament = function (api) {
   }
   function stepper(t) {
     const ko = t.layout && t.layout.kind === 'ko', champ = poChampion(t);
-    const names = ['Жеребьёвка'].concat(ko ? [] : ['Группы'], ['Плей-офф', 'Чемпион']);
+    const names = ['Подготовка'].concat(ko ? [] : ['Группы'], ['Плей-офф', 'Чемпион']);
     const cur = t.stage === 'setup' ? 0 : t.stage === 'groups' ? 1 : t.stage === 'playoff' ? names.length - 2 : names.length;
     return h('ol', {class: 'tr-stages', style: '--n:' + names.length, 'aria-label': 'Этапы турнира'}, names.map((n, i) => {
       const last = i === names.length - 1, gold = last && t.stage === 'done';
@@ -1345,7 +1498,7 @@ window.LVKTournament = function (api) {
   }
   function setView(v) { ui.view = v; lsSet(VIEW_KEY, v, 'sessionStorage'); rerender(); }
   function nav(t, views) {
-    const late = t.matches.some((m) => (m.st === 'g' || m.st === 'tb') && mStatus(t, m) === 'late');
+    const late = t.matches.some((m) => (m.st === 'g' || m.st === 'tb') && liveMatch(t, m) && mStatus(t, m) === 'late');
     return h('div', {class: 'tr-nav no-print', role: 'tablist', 'aria-label': 'Разделы турнира', style: '--tabs:' + views.length}, views.map((v) =>
       h('button', {class: 'tr-nav-b', role: 'tab', type: 'button', id: 'trt-' + v, 'aria-controls': 'trv-' + v, 'aria-selected': ui.view === v ? 'true' : 'false',
         onclick: () => setView(v)}, VIEWS[v], v === 'matches' && late ? h('span', {class: 'tr-alert', title: 'есть просроченные бои'}) : null)));
@@ -1365,23 +1518,29 @@ window.LVKTournament = function (api) {
     if (t.stage === 'done') return champHero(t, st);
     let title = '', dkey = null, list = [], foot = null;
     if (t.stage === 'groups') {
-      if (groupsComplete(t)) {
+      if (groupsComplete(t)) {  // кто вышел в плей-офф: это клану интереснее всего
+        const q = qualifiers(t).sort((a, b) => a.place - b.place || a.grp.localeCompare(b.grp));
         return h('section', {class: 'tr-panel tr-now'}, h('div', {class: 'tr-now-top'}, h('div', null, h('h2', {text: 'Группы сыграны'}))),
+          h('p', {class: 'tr-small', text: 'В плей-офф ' + plural(q.length, 'выходит', 'выходят', 'выходят') + ' ' + q.length + ':'}),
+          h('ul', {class: 'tr-quals'}, q.map((x) => h('li', null, seedTag(x.grp + x.place), h('bdi', {text: x.name})))),
           h('p', {class: 'tr-now-f'}, 'Дальше ', h('b', {text: 'жеребьёвка плей-офф'}), '.'),
           org() ? h('div', {class: 'tr-act', style: 'padding: 0 0 16px'}, btn('Провести жеребьёвку плей-офф', () => playoffDraw(t), 'primary')) : null);
       }
-      const gm = t.matches.filter((m) => m.st === 'g' || m.st === 'tb');
+      const gm = t.matches.filter((m) => (m.st === 'g' || m.st === 'tb') && liveMatch(t, m));
       const open = gm.filter((m) => pending(mStatus(t, m)));
       const tours = [...new Set(t.matches.filter((m) => m.st === 'g').map((m) => m.tour))].sort((a, b) => a - b);
       const openG = open.filter((m) => m.st === 'g');
-      const onTime = openG.filter((m) => mStatus(t, m) !== 'late');  // текущий тур: первый, у которого срок ещё не прошёл
-      const cur = onTime.length ? Math.min(...onTime.map((m) => m.tour)) : openG.length ? Math.max(...openG.map((m) => m.tour)) : null;
-      if (cur) {
-        title = cur + '-й тур из ' + tours.length;
-        dkey = 'g' + cur;
-        list = open.filter((m) => m.st === 'g' && (m.tour === cur || mStatus(t, m) === 'late'));
+      // текущий тур: самый ранний, где ещё есть несыгранные бои; если его срок прошёл, рядом показываем и следующий тур
+      const first = openG.length ? Math.min(...openG.map((m) => m.tour)) : null;
+      if (first) {
+        const late1 = openG.some((m) => m.tour === first && mStatus(t, m) === 'late');
+        const nextOpen = late1 ? openG.filter((m) => m.tour > first).map((m) => m.tour).sort((a, b) => a - b)[0] : undefined;
+        const shown = nextOpen ? [first, nextOpen] : [first];
+        title = nextOpen ? first + '-й и ' + nextOpen + '-й туры' : first + '-й тур из ' + tours.length + (late1 ? ', срок прошёл' : '');
+        dkey = 'g' + (nextOpen && t.deadlines['g' + nextOpen] ? nextOpen : first);
+        list = openG.filter((m) => shown.includes(m.tour));
         list.sort((a, b) => (mStatus(t, b) === 'late') - (mStatus(t, a) === 'late') || a.tour - b.tour || a.grp.localeCompare(b.grp));
-        const nxt = tours.find((k) => k > cur);
+        const nxt = tours.find((k) => k > shown[shown.length - 1]);
         foot = nxt ? ['Дальше ', h('b', {text: nxt + '-й тур'}), t.deadlines['g' + nxt] ? ' до ' + dday(t.deadlines['g' + nxt]) : '', ', потом плей-офф.'] : ['Это последний тур, потом ', h('b', {text: 'плей-офф'}), '.'];
       } else {
         title = 'Переигровка за место';
@@ -1396,6 +1555,7 @@ window.LVKTournament = function (api) {
         const m = poMatch(t, rr, i), s = mStatus(t, m);
         if (pending(s) || (s === 'tbd' && rr === r + 1 && (m.a || m.b) && m.a !== 'BYE' && m.b !== 'BYE')) list.push(m);
       }
+      if (list.some((m) => m.rnd > r)) title = 'Сейчас играют';
     }
     const iso = dkey && t.deadlines[dkey];
     if (printing() && !iso) return null;  // в PDF «Сейчас» нужен только ради срока: этап и так виден в шапке
@@ -1453,7 +1613,7 @@ window.LVKTournament = function (api) {
         showPl ? h('td', {text: r.pl}) : null, h('td', {class: 'tr-w', text: r.w}), h('td', {text: r.s}), h('td', {text: r.p}));
     });
     const notes = [];
-    const tbMs = t.matches.filter((m) => m.st === 'tb' && m.grp === g.id);
+    const tbMs = t.matches.filter((m) => m.st === 'tb' && m.grp === g.id && liveMatch(t, m));
     if (tbMs.length && info.complete) {
       const ids = [...new Set(tbMs.flatMap((m) => [m.a, m.b]))];
       const rows = info.rows.filter((r) => ids.includes(r.id));
@@ -1516,13 +1676,13 @@ window.LVKTournament = function (api) {
 
   // ---------- Бои (групповой этап)
   function viewMatches(t) {
-    const gm = t.matches.filter((m) => m.st === 'g' || m.st === 'tb');
+    const gm = t.matches.filter((m) => (m.st === 'g' || m.st === 'tb') && liveMatch(t, m));
     const secs = [];
     [...new Set(gm.filter((m) => m.st === 'g').map((m) => m.tour))].sort((a, b) => a - b).forEach((k) => secs.push({title: k + '-й тур', key: 'g' + k, ms: gm.filter((m) => m.st === 'g' && m.tour === k)}));
     [...new Set(gm.filter((m) => m.st === 'tb').map((m) => m.tbr || 1))].sort((a, b) => a - b).forEach((k, i) => secs.push({title: 'Переигровка за место' + (i ? ', ' + (i + 1) + '-я' : ''), key: 'tb', ms: gm.filter((m) => m.st === 'tb' && (m.tbr || 1) === k)}));
     const stOf = (m) => mStatus(t, m);
     const nWait = gm.filter((m) => pending(stOf(m))).length, nDone = gm.length - nWait;
-    const filt = printing() || !(nWait && nDone) ? 'all' : ui.filter || 'all';
+    const filt = printing() || !(nWait && nDone) ? 'all' : ui.filter || 'wait';
     const keep = (m) => filt === 'all' || (filt === 'wait' ? pending(stOf(m)) : !pending(stOf(m)));
     const filter = !printing() && nWait && nDone ? h('div', {class: 'tr-filter no-print', role: 'group', 'aria-label': 'Показать бои'},
       [['all', 'Все', gm.length], ['wait', 'Ждут', nWait], ['done', 'Сыграны', nDone]].map(([k, label, n]) =>
@@ -1553,20 +1713,23 @@ window.LVKTournament = function (api) {
     }
     const rows = ['a', 'b'].map((k) => {
       const id = m[k];
-      if (!id) return h('div', {class: 'tr-bc-p tr-noseed'}, h('span', {class: 'tr-tbd', text: m.rnd === 1 ? 'жеребьёвка' : 'ждёт победителя'}));
+      if (!id) return h('div', {class: 'tr-bc-p tr-noseed tr-empty-p'}, h('span', {class: 'sr', text: 'ждёт победителя'}));
       let right = null;
       if (st === 'done') right = scoreEl(t, mScore(t, m, k));
       else if (st === 'draw' && last) right = scoreEl(t, sideNum(last[k]));
       else if (st === 'tech') right = h('span', {class: 'tr-tbd', text: w === id ? 'тех. победа' : isDq(t, id) ? outWhy(t, id) : 'неявка'});
+      else if (isDq(t, id)) right = h('span', {class: 'tr-st tr-s-out', text: outWhy(t, id)});
+      else if (m.rnd === 2) { const f = poMatch(t, 1, 2 * m.pos + (k === 'a' ? 0 : 1)); if (f.a === 'BYE' || f.b === 'BYE') right = h('span', {class: 'tr-tbd tr-free', text: 'без боя'}); }
       return row(id, right, (decided ? (w === id ? ' tr-win' : ' tr-lose') : '') + (ctx.done && id === ctx.champ ? ' tr-is-champ' : ''));
     });
     const ed = editableMatch(t, m), foot = [];
     if (st === 'late') foot.push(h('span', {class: 'tr-st tr-s-late', text: 'срок прошёл'}));
     if (st === 'draw') foot.push(h('span', {class: 'tr-st tr-s-draw', text: 'ничья, переигровка'}));
     if (ed && !pending(st)) foot.push(h('button', {class: 'tr-link tr-act', type: 'button', onclick: () => resultDialog(t, m.id)}, 'Изменить'));
-    return h('div', {class: 'tr-bc tr-s-' + st},
-      h('button', {class: 'tr-bc-main', type: 'button', onclick: () => detailsDialog(t, m)}, h('span', {class: 'sr', text: roundName(t.playoff.size, m.rnd) + ', подробности боя: '}), rows),
-      ed && pending(st) ? h('span', {class: 'tr-act tr-bc-act'}, actBtn(t, m)) : null,
+    const act = ed && pending(st);  // организатор: вся карточка открывает ввод результата, внизу широкая полоса вместо кнопки, которая резала ники
+    return h('div', {class: 'tr-bc tr-s-' + st + (act ? ' tr-bc-open' : '')},
+      h('button', {class: 'tr-bc-main', type: 'button', onclick: () => act ? resultDialog(t, m.id) : detailsDialog(t, m)}, h('span', {class: 'sr', text: roundName(t.playoff.size, m.rnd) + (act ? ', внести результат: ' : ', подробности боя: ')}), rows),
+      act ? h('button', {class: 'tr-bc-go tr-act primary', type: 'button', onclick: () => resultDialog(t, m.id)}, (m.games || []).length ? 'Внести переигровку' : 'Внести результат') : null,
       foot.length ? h('div', {class: 'tr-bc-f'}, foot) : null);
   }
   function cupEl(t) {
@@ -1592,7 +1755,8 @@ window.LVKTournament = function (api) {
       for (let i = 0; i < n; i++) {
         const m = poMatch(t, r, i), w = poWinner(t, r, i), cls = ['tr-br-s', 'tr-out', r < R ? (i % 2 ? 'tr-bot' : 'tr-top') : 'tr-end'];
         if (w && w !== 'BYE') cls.push(done && w === champ ? 'tr-gold' : 'tr-on');
-        if (m.a === 'BYE' || m.b === 'BYE') cls.push('tr-bye');
+        if (m.a === 'BYE' || m.b === 'BYE') cls.push('tr-bye', r === 1 ? 'tr-ghost' : '');  // пропустивший первый раунд виден сразу во втором, с пометкой «без боя»
+        if (r === 2 && r > from) { const f0 = poMatch(t, 1, 2 * i), f1 = poMatch(t, 1, 2 * i + 1); if ([f0, f1].every((f) => f.a === 'BYE' || f.b === 'BYE')) cls.push('tr-nojoin'); }
         if (r > from) {
           cls.push('tr-join');
           const fa = poWinner(t, r - 1, 2 * i), fb = poWinner(t, r - 1, 2 * i + 1);
@@ -1702,8 +1866,14 @@ window.LVKTournament = function (api) {
       return h('label', {class: 'tr-check'}, c, ' ', h('bdi', {text: p.name}));
     }));
     const add = h('input', {class: 'tr-in', placeholder: 'ник игрока не из списка'});
-    return h('div', {class: 'tr-edit'}, h('p', {class: 'tr-small'}, 'Отметь, кто играет. Выбрано: ', count), list,
-      h('div', {class: 'tr-row'}, add, btn('Добавить', () => { const n = add.value.trim(); if (!n) return; const id = 'x' + Date.now().toString(36); ui.extra.push({id, name: n}); ui.sel.add(id); rerender(); }, 'sm')),
+    const setAll = (on) => { all.forEach((p) => { if (on) ui.sel.add(p.id); else ui.sel.delete(p.id); }); list.querySelectorAll('input[type=checkbox]').forEach((c) => { c.checked = on; }); count.textContent = ui.sel.size; };
+    return h('div', {class: 'tr-edit'}, h('div', {class: 'tr-row tr-pickbar'}, h('span', {class: 'tr-pickn'}, 'Выбрано: ', count), btn('Все (' + all.length + ')', () => setAll(true), 'sm'), btn('Никого', () => setAll(false), 'sm')), list,
+      h('div', {class: 'tr-row'}, add, btn('Добавить', () => {
+        const n = add.value.trim();
+        if (!n) return;
+        if (all.some((p) => String(p.name).trim().toLowerCase() === n.toLowerCase())) { toast('Игрок «' + n + '» уже есть в списке, отметь его галочкой.', 'err'); return; }
+        const id = 'x' + Date.now().toString(36); ui.extra.push({id, name: n}); ui.sel.add(id); rerender();
+      }, 'sm')),
       h('div', {class: 'tr-row'}, btn('Сохранить участников', async () => {
         const players = all.filter((p) => ui.sel.has(p.id)).map((p) => ({id: p.id, name: p.name}));
         if (players.length < 2) { toast('Нужно хотя бы 2 участника.', 'err'); return; }
@@ -1713,7 +1883,7 @@ window.LVKTournament = function (api) {
       }, 'primary'), t.players.length ? btn('Отмена', () => { ui.editPlayers = false; ui.sel = null; rerender(); }) : null));
   }
   function step(n, title, state, body) {
-    return h('section', {class: 'tr-step ' + state}, h('div', {class: 'tr-step-h'}, h('h3', null, h('span', {class: 'tr-step-n', text: state === 'ok' ? '✓' : n}), title)), body);
+    return h('section', {class: 'tr-step ' + state}, h('div', {class: 'tr-step-h'}, h('h3', null, h('span', {class: 'tr-step-n', text: state === 'ok' ? '✓' : n}), title)), state === 'off' ? null : body);
   }
   function setupView(t) {
     if (!org()) {
@@ -1723,7 +1893,7 @@ window.LVKTournament = function (api) {
     }
     const hasP = t.players.length >= 2, fReady = formatReady(t), f = fmt(t.format), eff = fmt(effFormat(t));
     const s1 = step(1, 'Участники', hasP && !ui.editPlayers ? 'ok' : 'cur',
-      ui.editPlayers || !hasP ? playersEditor(t) : h('div', null, h('p', null, h('b', {text: t.players.length + ' ' + plural(t.players.length, 'игрок', 'игрока', 'игроков')}), ': ' + t.players.map((p) => p.name).join(', ')),
+      ui.editPlayers || !hasP ? playersEditor(t) : h('div', null, h('p', null, h('b', {text: t.players.length + ' ' + plural(t.players.length, 'игрок', 'игрока', 'игроков')}), ': ' + t.players.slice(0, 8).map((p) => p.name).join(', ') + (t.players.length > 8 ? ' и ещё ' + (t.players.length - 8) : '')),
         btn('Изменить', () => { ui.editPlayers = true; ui.sel = null; rerender(); }, 'sm')));
     const fb = [];
     if (hasP) {
@@ -1732,16 +1902,18 @@ window.LVKTournament = function (api) {
       if (t.format === 'any') row.push(btn(t.formatPick ? 'Any Choice: поменять выбор' : 'Any Choice: какой формат выбрали', () => anyDialog(t), t.formatPick ? 'sm' : 'primary'));
       if (eff && eff.extra === 'equip') row.push(btn((t.extras.locked || []).length ? 'Снаряжение: крутить заново' : 'Колесо снаряжения', () => equipDialog(t), (t.extras.locked || []).length ? 'sm' : 'primary'));
       if (eff && eff.extra === 'troop') row.push(btn(t.extras.troop ? 'Юнит: выбрать заново' : 'Колесо юнитов', () => troopDialog(t), t.extras.troop ? 'sm' : 'primary'));
-      if (eff && eff.extra === 'teams') row.push(btn((t.extras.teams || []).length ? 'Команды: разыграть заново' : 'Разыграть команды 2 на 2', () => teamsDraw(t), (t.extras.teams || []).length ? 'sm' : 'primary'));
+      if (eff && eff.extra === 'teams') row.push(btn((t.extras.teams || []).length ? 'Команды: разыграть заново' : 'Разыграть команды 2 на 2', () => teamsDraw(t), (t.extras.teams || []).length ? 'sm' : 'primary', {disabled: t.players.length % 2 || t.players.length < 4 ? true : null}));
       fb.push(h('div', {class: 'tr-row'}, row));
       if (eff && eff.extra === 'teams' && t.players.length % 2) fb.push(h('p', {class: 'tr-err', text: 'Для Team Work нужно чётное число участников, сейчас ' + t.players.length + '. Добавь или убери одного в шаге 1.'}));
     }
     const s2 = step(2, 'Формат турнира', !hasP ? 'off' : fReady ? 'ok' : 'cur', hasP ? fb : h('p', {class: 'tr-small', text: 'Сначала участники.'}));
     const n = entrantCount(t), opts = fReady ? layoutOptions(n) : [];
-    const s3body = !fReady ? h('p', {class: 'tr-small', text: 'Сначала формат.'}) : h('div', {class: 'tr-layouts'}, opts.map((o) => {
+    const chosen = t.layout && opts.find((o) => o.kind === t.layout.kind && o.sizes.join() === t.layout.sizes.join());
+    const showOpts = !chosen || ui.editLayout;
+    const s3body = !fReady ? h('p', {class: 'tr-small', text: 'Сначала формат.'}) : !showOpts ? h('div', null, h('p', null, h('b', {text: layoutLabel(chosen)}), '. ' + layoutDesc(chosen)), btn('Изменить схему', () => { ui.editLayout = true; rerender(); }, 'sm')) : h('div', {class: 'tr-layouts'}, opts.map((o) => {
       const sel = t.layout && t.layout.kind === o.kind && t.layout.sizes.join() === o.sizes.join();
       const keep = {kind: o.kind, sizes: o.sizes, adv: o.adv, size: o.size, byes: o.byes, games: o.games, po: o.po};
-      return h('button', {type: 'button', class: 'tr-lo' + (sel ? ' sel' : ''), 'aria-pressed': sel ? 'true' : 'false', onclick: () => commit('схема: ' + layoutLabel(o), (dd) => { const x = findT(dd, t.id); if (!x || x.stage !== 'setup' || entrantCount(x) !== n) return false; x.layout = keep; x.groups = []; x.matches = []; x.playoff = null; x.entrants = buildEntrants(x); logTo(x, 'Схема: ' + layoutLabel(o)); return true; })},
+      return h('button', {type: 'button', class: 'tr-lo' + (sel ? ' sel' : ''), 'aria-pressed': sel ? 'true' : 'false', onclick: () => { ui.editLayout = false; return commit('схема: ' + layoutLabel(o), (dd) => { const x = findT(dd, t.id); if (!x || x.stage !== 'setup' || entrantCount(x) !== n) return false; x.layout = keep; x.groups = []; x.matches = []; x.playoff = null; x.entrants = buildEntrants(x); logTo(x, 'Схема: ' + layoutLabel(o)); return true; }); }},
         h('b', null, layoutLabel(o), o.rec ? chip('рекомендую', 'good') : null), h('span', {text: layoutDesc(o)}));
     }));
     const s3 = step(3, 'Схема турнира' + (fReady ? ': ' + n + ' ' + (isTeam(t) ? plural(n, 'команда', 'команды', 'команд') : plural(n, 'участник', 'участника', 'участников')) : ''), !fReady ? 'off' : t.layout ? 'ok' : 'cur', s3body);
@@ -1755,9 +1927,14 @@ window.LVKTournament = function (api) {
     ROOT = root;
     root.classList.add('tr');
     if (!DATA) DATA = embedded() || (live() && repo() ? null : emptyData());
+    // это устройство уже сохранило версию новее снимка, вшитого в сайт: старый снимок не показываем, ждём файл с GitHub
+    if (!FETCHED && !SHA && DATA && live() && repo() && (Number(DATA.rev) || 0) < (Number(lsGet(REV_KEY)) || 0)) STALE = true;
     if (api.isActive() && live()) maybeFetch(false);
     const month = selMonth(), done = () => { if (api.afterRender) api.afterRender(); };
-    if (!DATA) { root.replaceChildren(hero(null, month), h('section', {class: 'tr-panel tr-empty', text: 'Загружаю турнир…'})); done(); return; }
+    if (!DATA || STALE) {
+      root.replaceChildren(...[hero(null, month), STALE && NOTE ? h('p', {class: 'tr-small tr-msgline', text: NOTE}) : null, h('section', {class: 'tr-panel tr-empty', text: 'Загружаю турнир…'})].filter(Boolean));
+      done(); return;
+    }
     const t = tourOf(month), st = streaks(DATA), out = [];
     const msgs = [ERR ? h('p', {class: 'tr-err', text: ERR}) : null, NOTE ? h('p', {class: 'tr-small tr-msgline', text: NOTE}) : null];
     if (!t) {
@@ -1767,7 +1944,7 @@ window.LVKTournament = function (api) {
       done();
       return;
     }
-    out.push(hero(t, month), msgs);
+    out.push(tourSwitch(month, t), hero(t, month), msgs);
     if (t.stage === 'setup') out.push(setupView(t), manage(t));
     else {
       const views = viewsFor(t);
@@ -2237,7 +2414,32 @@ html.tr-noscroll, html.tr-noscroll body { overflow: hidden; }
 .tr-show::before { content: ""; position: absolute; left: 50%; top: -30vmax; width: 80vmax; height: 80vmax; transform: translateX(-50%); pointer-events: none;
   background: radial-gradient(closest-side, rgba(255, 110, 120, .12), transparent 72%); }
 .tr-show-flash { position: absolute; inset: 0; background: #ff2a43; opacity: 0; pointer-events: none; }
-.tr-show-top { position: relative; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.tr-show-top { position: relative; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.tr-show-prog { display: flex; gap: 4px; margin: 16px auto 0; flex: 0 1 auto; min-width: 0; max-width: 42vw; flex-wrap: nowrap; overflow: hidden; }
+.tr-show-prog i { flex: 0 1 24px; width: 24px; min-width: 4px; height: 4px; border-radius: 2px; background: rgba(236, 228, 213, .16); }
+.tr-show-prog i.on { background: var(--scarlet-mark); box-shadow: 0 0 8px rgba(218, 42, 67, .6); }
+/* широкий экран: внизу пустая сетка, пары встают в неё по одной, в конце линии загораются и кубок светится */
+.tr-show-wide .tr-show-stage { min-height: 232px; padding: 4px 0 10px; }
+.tr-show-wide .tr-vs-plate { padding: 14px 22px; }
+.tr-show-wide .tr-vs-n { font-size: clamp(28px, 3.2vw, 46px); }
+.tr-show-br { margin: 0 auto; }
+.tr-show-br .tr-br-h { padding-bottom: 8px; }
+.tr-show-br .tr-br-h b { font-size: 17px; color: var(--ash); }
+.tr-show-br .tr-br-s { padding: 4px 0; }
+.tr-show-board-br { display: block; }
+.tr-show-bc { display: block; border-style: dashed; background: rgba(28, 22, 20, .55); }
+.tr-show-bc:hover { border-color: var(--tr-line); }
+.tr-show-bc .tr-bc-p { min-height: 25px; padding: 0 9px; }
+.tr-show-bc .tr-bc-p bdi { font-size: 14px; }
+.tr-show-bc.on { border-style: solid; border-color: #5c3c35; background: var(--tr-panel); }
+.tr-show:not(.ff) .tr-show-bc.on { animation: trCard .65s ease-out; }
+@keyframes trCard { from { transform: scale(.94); background: #6a1b27; } to { transform: none; background: var(--tr-panel); } }
+.tr-show-bc.tr-show-free .tr-bc-p + .tr-bc-p bdi { color: var(--tr-gold); font-weight: 600; }
+.tr-show-br .tr-br-s.tr-out::after, .tr-show-br .tr-br-s.tr-join::before { transition: border-color .7s ease; }
+.tr-show-br .tr-cup { transition: background .6s ease, color .6s ease, box-shadow .6s ease, border-color .6s ease; }
+.tr-show-br.lit .tr-br-s.tr-out::after { border-color: var(--tr-wire-on); }
+.tr-show-br.lit .tr-br-s.tr-join::before { border-top-color: var(--tr-wire-on); }
+.tr-show-br.lit .tr-cup { border: 1px solid var(--tr-gold-line); background: var(--tr-gold-wash); color: var(--tr-gold); box-shadow: 0 0 36px rgba(235, 187, 79, .35); }
 .tr-show-kick { display: inline-block; font: 800 13px/1 var(--text); letter-spacing: .22em; text-transform: uppercase; color: var(--scarlet-ink); }
 .tr-show-live { display: inline-flex; align-items: center; gap: 8px; }
 .tr-show-live::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--scarlet-ink); box-shadow: 0 0 10px var(--scarlet-ink); animation: trLive 1.2s ease-in-out infinite; }
@@ -2263,8 +2465,13 @@ html.tr-noscroll, html.tr-noscroll body { overflow: hidden; }
 .tr-vs-n { display: block; font: 800 clamp(30px, 4.2vw, 58px)/1.08 var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tr-vs-plate.spin .tr-vs-n { color: var(--faint); }
 .tr-vs-g { font-size: 13.5px; color: var(--g, var(--ash)); font-weight: 800; text-transform: uppercase; letter-spacing: .14em; }
-.tr-vs-x { font: 900 clamp(60px, 7.5vw, 104px)/.8 var(--display); color: var(--scarlet-ink); text-shadow: 0 0 30px rgba(255, 42, 67, .7); }
-.tr-vs-x.tr-vs-pass { font-size: clamp(28px, 3.4vw, 46px); color: var(--tr-gold); text-shadow: 0 0 26px rgba(235, 187, 79, .5); text-transform: uppercase; }
+.tr-vs-x { position: relative; width: 104px; height: 104px; display: grid; place-items: center; justify-self: center; }
+.tr-vs-x::before { content: ""; position: absolute; inset: 17px; transform: rotate(45deg); border-radius: 8px;
+  background: linear-gradient(135deg, #ef3d57, #8e0f22); box-shadow: 0 0 38px rgba(255, 42, 67, .55), inset 0 0 0 1px rgba(255, 255, 255, .14); }
+.tr-vs-x span { position: relative; font: 900 40px/1 var(--display); color: #fff; letter-spacing: .02em; text-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
+.tr-vs-x.tr-vs-pass { width: auto; height: auto; }
+.tr-vs-x.tr-vs-pass::before { display: none; }
+.tr-vs-x.tr-vs-pass span { font-size: clamp(28px, 3.4vw, 46px); color: var(--tr-gold); text-shadow: 0 0 26px rgba(235, 187, 79, .5); text-transform: uppercase; }
 .tr-vs-free .tr-vs-n { font-size: clamp(20px, 2.4vw, 30px); color: var(--tr-gold); }
 .tr-gd { display: grid; gap: 18px; justify-items: center; text-align: center; max-width: 100%; }
 .tr-gd-n { font: 800 clamp(40px, 6vw, 80px)/1.05 var(--text); max-width: 92vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2316,6 +2523,8 @@ html.tr-noscroll, html.tr-noscroll body { overflow: hidden; }
 @media (max-width: 760px) {
   .tr-show { padding: max(12px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom)); }
   .tr-show-t h2 { font-size: 30px; }
+  .tr-show-prog { order: 3; flex: 1 1 100%; max-width: none; margin: 10px 0 0; }
+  .tr-show-prog i { flex: 1 1 0; max-width: 28px; }
   .tr-show-t p { font-size: 13.5px; }
   .tr-show-stage { min-height: 248px; padding: 10px 0 14px; }
   .tr-vs { gap: 10px; }
@@ -2325,7 +2534,9 @@ html.tr-noscroll, html.tr-noscroll body { overflow: hidden; }
   .tr-vs-b { box-shadow: inset 0 4px 0 var(--g, var(--scarlet-mark)), 0 12px 28px rgba(0, 0, 0, .5); }
   .tr-vs-plate { padding: 12px 14px; }
   .tr-vs-n { font-size: 28px; }
-  .tr-vs-x { font-size: 52px; justify-self: center; }
+  .tr-vs-x { width: 74px; height: 74px; }
+  .tr-vs-x::before { inset: 12px; }
+  .tr-vs-x span { font-size: 28px; }
   .tr-show-big { font-size: 66px; }
   .tr-gd-n { font-size: 38px; }
   .tr-show-pair { min-height: 40px; font-size: 14px; }
@@ -2337,6 +2548,62 @@ html.tr-noscroll, html.tr-noscroll body { overflow: hidden; }
   .tr-show-t1p { font-size: 12px; gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .tr-show *, .tr-show { animation: none !important; } }
+
+/* 15. Сообщения: плашка внизу экрана и строка внутри окна; кнопка во время сохранения */
+.tr-toast { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translate(-50%, 140%); z-index: 1500; max-width: min(560px, calc(100vw - 24px));
+  padding: 12px 18px; border-radius: 6px; background: #241d1a; color: var(--bone); border: 1px solid var(--tr-line); box-shadow: 0 12px 30px rgba(0, 0, 0, .5);
+  font-size: 15px; line-height: 1.35; opacity: 0; transition: transform .25s ease, opacity .25s ease; pointer-events: none; }
+.tr-toast.on { transform: translate(-50%, 0); opacity: 1; }
+.tr-toast.ok { border-color: var(--tr-ok-line); }
+.tr-toast.ok::before { content: "✓ "; color: var(--tr-ok); font-weight: 800; }
+.tr-toast.err { border-color: var(--tr-late-line); background: var(--wash); color: var(--scarlet-ink); }
+.tr-toast.busy { color: var(--ash); }
+body.print .tr-toast { display: none !important; }
+.tr-dlg-msg { margin: 0 0 12px; padding: 10px 12px; border-radius: 4px; background: var(--tr-panel-2); font-size: 14.5px; line-height: 1.4; }
+.tr-dlg-msg.err { background: var(--wash); color: var(--scarlet-ink); }
+.tr-dlg-msg.ok { color: var(--tr-ok); }
+.tr-dlg-msg.busy { color: var(--ash); }
+.btn[aria-busy="true"] { opacity: .6; cursor: progress; }
+.btn:disabled { cursor: not-allowed; }
+.tr-quals { list-style: none; margin: 4px 0 18px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.tr-quals li { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 8px; border-radius: 4px; background: var(--tr-panel-2); font-weight: 700; font-size: 15.5px; max-width: 100%; }
+.tr-quals bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .tr-toast { transition: none; } }
+
+/* 16. Сетка: пропуск первого раунда не рисуем, карточка организатора целиком нажимается */
+.tr-br-s.tr-ghost { visibility: hidden; }
+.tr-br-s.tr-nojoin::before { display: none; }
+.tr-free { color: var(--tr-gold); font-weight: 600; }
+.tr-bc-go { grid-column: 1 / -1; display: block; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-top: 1px solid var(--tr-line);
+  background: var(--tr-panel-2); color: var(--bone); font: 700 13.5px/1 var(--text); cursor: pointer; box-shadow: inset 3px 0 0 var(--scarlet-mark); }
+.tr-bc-go:hover, .tr-bc-open .tr-bc-main:hover + .tr-bc-go { background: #3a2420; }
+.tr-bc-open { border-color: #5c3c35; }
+.tr-bc-p.tr-empty-p { min-height: 40px; }
+
+/* 17. Окно результата, телефон: крупные цели касания, мастер компактнее */
+.tr-verdict { margin: 10px 0 0; min-height: 1.4em; font-size: 15px; font-weight: 700; color: var(--bone); }
+.tr-verdict.win { color: var(--tr-ok); }
+.tr-verdict.draw { color: var(--tr-warn); }
+.tr-verdict.bad { color: var(--scarlet-ink); font-weight: 600; }
+.tr-tech { padding: 10px 0 0; border-top: 1px dashed var(--tr-line); }
+.tr-pickbar { margin: 0 0 6px; }
+.tr-pickn { font-size: 15px; color: var(--ash); margin-right: 6px; }
+.tr-pickn b { color: var(--bone); font-size: 18px; }
+.tr-tsw { display: flex; margin: 0 0 12px; }
+.tr-step.off { padding-top: 12px; padding-bottom: 12px; }
+.tr-step.off .tr-step-h h3 { margin: 0; font-size: 20px; }
+.tr { --tr-r: 4px; }
+@media (max-width: 760px) {
+  .tr .btn, .tr-dlg .btn, .tr-show .btn { min-height: 44px; }
+  .tr .tr-link, .tr-dlg .tr-link { display: inline-block; padding: 10px 0; }
+  .tr-chipbtn { height: 40px; }
+  .tr-bc-go { min-height: 44px; font-size: 14.5px; }
+  .tr-manage summary { padding: 10px 0; }
+  .tr-check { min-height: 40px; }
+  .tr-check input { width: 20px; height: 20px; }
+  .tr-hero h1 { font-size: 36px; }
+  .tr-stages { margin-top: 16px; }
+}
 `;
   if (!document.getElementById('tour-css')) document.head.appendChild(h('style', {id: 'tour-css'}, css));
   function stale() {  // PDF собирает GitHub при обновлении сайта: если турнир с тех пор менялся, вернуть время снимка в PDF
