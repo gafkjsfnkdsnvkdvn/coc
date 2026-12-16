@@ -2606,10 +2606,293 @@ body.print .tr-toast { display: none !important; }
 }
 `;
   if (!document.getElementById('tour-css')) document.head.appendChild(h('style', {id: 'tour-css'}, css));
+  // ---------- PDF турнира: только сетка (пока идут группы, таблицы групп). Рисуется прямо в браузере из свежего файла турнира,
+  // поэтому в PDF всегда та сетка, что сейчас на сайте (раньше PDF собирал GitHub раз в полчаса, и он отставал от турнира)
+  function pdfPalette() {
+    const cs = getComputedStyle(document.documentElement), v = (n, fb) => (cs.getPropertyValue(n) || '').trim() || fb;
+    return {
+      bg: v('--soot', '#131110'), panel: v('--tr-panel', '#211b18'), panel2: v('--tr-panel-2', '#2a231f'), line: v('--tr-line', '#3a302a'),
+      wire: v('--tr-wire', '#74675e'), wireOn: v('--tr-wire-on', '#b3a898'), gold: v('--tr-gold', '#ebbb4f'), goldWash: v('--tr-gold-wash', '#3a2a12'),
+      goldLine: v('--tr-gold-line', '#9a7530'), bone: v('--bone', '#ece4d5'), ash: v('--ash', '#a59c8f'), faint: v('--faint', '#8c8378'),
+      star: v('--tr-star', '#f2c14e'), starOff: v('--tr-star-off', '#5a4d43'), warn: v('--tr-warn', '#f2a83f'), mark: v('--scarlet-mark', '#da2a43'),
+      late: v('--tr-late-line', '#a53443'), outInk: v('--scarlet-ink', '#ff5a64'), ok: v('--tr-ok', '#5cc795'), okWash: v('--tr-ok-wash', '#18251d'),
+      silver: v('--tr-silver', '#c4bdb1'), g: [1, 2, 3, 4, 5, 6].map((k) => v('--tr-g' + k, '#7aa7ff')),
+      display: v('--display', '"Sofia Sans Extra Condensed", sans-serif'), text: v('--text', '"Sofia Sans Semi Condensed", sans-serif'),
+    };
+  }
+  async function pdfFonts(P) {
+    if (!document.fonts || !document.fonts.load) return;
+    const probe = 'Турнир Финал 0123456789 ★%';
+    const jobs = ['900 56px ' + P.display, '800 22px ' + P.display, '500 15px ' + P.text, '600 15px ' + P.text, '700 15px ' + P.text, '800 15px ' + P.text]
+      .map((f) => document.fonts.load(f, probe).catch(() => null));
+    await Promise.race([Promise.all(jobs), new Promise((ok) => setTimeout(ok, 4000))]);
+  }
+  function pdfCanvas(w, h) {  // 2,5 точки на пиксель, но не больше 10 млн точек: телефон не справится с огромным холстом
+    const k = Math.max(1.25, Math.min(2.5, Math.sqrt(10e6 / (w * h))));
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    const ctx = c.getContext('2d', {alpha: false});
+    ctx.scale(c.width / w, c.height / h);
+    ctx.textBaseline = 'middle';
+    return {c, ctx, w, h};
+  }
+  const graphemes = (s) => window.Intl && Intl.Segmenter ? Array.from(new Intl.Segmenter('ru', {granularity: 'grapheme'}).segment(s), (x) => x.segment) : Array.from(s);
+  function fitText(ctx, s, max) {
+    s = String(s == null ? '' : s);
+    if (ctx.measureText(s).width <= max) return s;
+    const g = graphemes(s);
+    while (g.length > 1 && ctx.measureText(g.join('') + '…').width > max) g.pop();
+    return g.join('').trimEnd() + '…';
+  }
+  function rrect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.arcTo(x + w, y, x + w, y + r, r); ctx.lineTo(x + w, y + h - r); ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+    ctx.lineTo(x + r, y + h); ctx.arcTo(x, y + h, x, y + h - r, r); ctx.lineTo(x, y + r); ctx.arcTo(x, y, x + r, y, r); ctx.closePath();
+  }
+  function pdfCup(ctx, x, y, size, color) {  // кубок из ICON.cup
+    ctx.save(); ctx.translate(x, y); ctx.scale(size / 64, size / 64);
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 3.2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    const body = new Path2D('M19 8h26v15c0 8.3-5.8 15-13 15s-13-6.7-13-15V8z');
+    ctx.globalAlpha = 0.16; ctx.fill(body); ctx.globalAlpha = 1; ctx.stroke(body);
+    ['M19 13h-8v4c0 6.4 4.3 10.7 9.6 11.3M45 13h8v4c0 6.4-4.3 10.7-9.6 11.3', 'M32 38v8M25 46h14l2 9H23z', 'M19 56h26'].forEach((d) => ctx.stroke(new Path2D(d)));
+    ctx.restore();
+  }
+  function pdfHead(ctx, P, t, x, y, maxW) {  // название и одна строка о турнире, без отдельной обложки
+    const e = fmt(effFormat(t)), d = new Date();
+    const when = d.toLocaleDateString('ru-RU', {day: 'numeric', month: 'long'}) + ', ' + d.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'});
+    const n = t.players.length;
+    const line = [e ? [e.name, e.mod].filter(Boolean).join(', ') : '', n + ' ' + plural(n, 'участник', 'участника', 'участников'), (t.playoff ? 'Сетка' : 'Группы') + ' на ' + when].filter(Boolean).join('. ') + '.';
+    ctx.fillStyle = P.mark; ctx.fillRect(x, y, 6, 86);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = P.bone; ctx.font = '900 56px ' + P.display;
+    ctx.fillText(fitText(ctx, t.title, maxW - 24), x + 24, y + 50);
+    ctx.fillStyle = P.ash; ctx.font = '500 17px ' + P.text;
+    ctx.fillText(fitText(ctx, line, maxW - 24), x + 24, y + 82);
+    ctx.textBaseline = 'middle';
+  }
+  function pdfScore(ctx, P, sc, rx, y, dim, team) {  // звёзды и % справа в строке, вернуть занятую ширину
+    ctx.textAlign = 'right';
+    ctx.font = '700 15px ' + P.text; ctx.fillStyle = dim ? P.ash : P.bone;
+    const pct = sc.p + '%';
+    ctx.fillText(pct, rx, y + 1);
+    let x = rx - Math.max(ctx.measureText(pct).width, ctx.measureText('100%').width) - 8;
+    ctx.font = '400 13px ' + P.text;
+    if (team || sc.s > 3) {
+      const n = ' ' + sc.s;
+      ctx.fillStyle = dim ? P.ash : P.bone; ctx.fillText(n, x, y + 1); x -= ctx.measureText(n).width;
+      ctx.fillStyle = P.star; ctx.fillText('★', x, y + 1); x -= ctx.measureText('★').width;
+    } else {
+      for (let i = 2; i >= 0; i--) { ctx.fillStyle = i < sc.s ? P.star : P.starOff; ctx.fillText('★', x, y + 1); x -= ctx.measureText('★').width + 1; }
+    }
+    ctx.textAlign = 'left';
+    return rx - x;
+  }
+  function pdfCard(ctx, P, t, m, x, y, w, ROW, o) {
+    const st = mStatus(t, m), win = winId(t, m), decided = !!win && win !== 'BYE' && st !== 'bye', hh = 2 * ROW + 1;
+    const last = (m.games || [])[(m.games || []).length - 1];
+    if (st === 'bye') {  // бой без соперника (выбыли оба): пунктирная рамка, как на сайте
+      ctx.save(); ctx.setLineDash([6, 5]); ctx.strokeStyle = P.wire; ctx.lineWidth = 1; rrect(ctx, x + 0.5, y + 0.5, w - 1, hh - 1, 6); ctx.stroke(); ctx.restore();
+      return;
+    }
+    ctx.save();
+    rrect(ctx, x, y, w, hh, 6); ctx.fillStyle = P.panel; ctx.fill(); ctx.clip();
+    ['a', 'b'].forEach((k, j) => {
+      const id = m[k], ry = y + j * (ROW + 1), cy = ry + ROW / 2;
+      if (!id) return;
+      const isWin = decided && win === id, isLose = decided && win !== id;
+      if (isWin) { ctx.fillStyle = P.panel2; ctx.fillRect(x, ry, w, ROW); }
+      let lx = x + 10;
+      const seed = o.seeds[id];
+      if (seed) {
+        ctx.font = '800 12.5px ' + P.text;
+        const tw = Math.max(28, ctx.measureText(seed).width + 10);
+        rrect(ctx, lx, cy - 10, tw, 20, 4); ctx.fillStyle = P.g[(gIdx(seed[0]) || 1) - 1]; ctx.fill();
+        ctx.fillStyle = P.bg; ctx.textAlign = 'center'; ctx.fillText(seed, lx + tw / 2, cy + 1); ctx.textAlign = 'left';
+        lx += tw + 8;
+      }
+      const rx = x + w - 10;
+      let rw = 0;
+      if (st === 'done' || (st === 'draw' && last)) rw = pdfScore(ctx, P, st === 'done' ? mScore(t, m, k) : sideNum(last[k]), rx, cy, isLose, o.team);
+      else {
+        let txt = '', color = P.faint, weight = 500;
+        if (st === 'tech') txt = win === id ? 'тех. победа' : isDq(t, id) ? outWhy(t, id) : 'неявка';
+        else if (isDq(t, id)) { txt = outWhy(t, id); color = P.outInk; weight = 600; }
+        else if (m.rnd === 2) { const f = poMatch(t, 1, 2 * m.pos + (k === 'a' ? 0 : 1)); if (f.a === 'BYE' || f.b === 'BYE') { txt = 'без боя'; color = P.gold; weight = 600; } }
+        if (txt) { ctx.font = weight + ' 14px ' + P.text; ctx.fillStyle = color; ctx.textAlign = 'right'; ctx.fillText(txt, rx, cy + 1); ctx.textAlign = 'left'; rw = ctx.measureText(txt).width; }
+      }
+      ctx.font = (isWin ? 700 : isLose ? 500 : 600) + ' 15.5px ' + P.text;
+      ctx.fillStyle = o.done && id === o.champ ? P.gold : isLose ? P.ash : P.bone;
+      ctx.fillText(fitText(ctx, nameOf(t, id), rx - (rw ? rw + 10 : 0) - lx), lx, cy + 1);
+    });
+    ctx.fillStyle = P.line; ctx.fillRect(x, y + ROW, w, 1);
+    if (st === 'draw' || st === 'late') { ctx.fillStyle = st === 'draw' ? P.warn : P.mark; ctx.fillRect(x, y, 4, hh); }
+    ctx.restore();
+    ctx.strokeStyle = st === 'late' ? P.late : P.line; ctx.lineWidth = 1; rrect(ctx, x + 0.5, y + 0.5, w - 1, hh - 1, 6); ctx.stroke();
+  }
+  function drawBracketPdf(t, P) {
+    const PO = t.playoff, R = poRounds(t), size = PO.size, champ = poChampion(t), done = t.stage === 'done';
+    const o = {seeds: seedMap(t), champ, done, team: isTeam(t)};
+    const COL = size >= 32 ? 250 : 280, GAP = 48, CUP = 210, ROW = 40, CH = 2 * ROW + 1, U = CH + 18, M = 48, HEAD = 118, RH = 46;
+    const gridTop = M + HEAD + RH, W = M * 2 + R * (COL + GAP) + CUP, H = gridTop + (size / 2) * U + M - 9;
+    const {c, ctx} = pdfCanvas(W, H);
+    ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H);
+    pdfHead(ctx, P, t, M, M, W - 2 * M);
+    const cx = (r) => M + (r - 1) * (COL + GAP), cy = (r, i) => gridTop + U * Math.pow(2, r - 1) * (i + 0.5);
+    const isBye = (m) => m.a === 'BYE' || m.b === 'BYE';
+    ctx.textBaseline = 'alphabetic'; ctx.fillStyle = P.bone; ctx.font = '800 22px ' + P.display;
+    for (let r = 1; r <= R; r++) ctx.fillText(roundName(size, r), cx(r), gridTop - 18);
+    ctx.fillText('Чемпион', cx(R + 1), gridTop - 18);
+    ctx.textBaseline = 'middle';
+    const wire = (pts, color, dashed) => {
+      ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash(dashed ? [6, 5] : []);
+      ctx.beginPath(); pts.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); ctx.restore();
+    };
+    for (let r = 1; r <= R; r++) {  // линии под карточками: выход каждой пары вправо и вход в следующую, как на сайте
+      for (let i = 0; i < size / Math.pow(2, r); i++) {
+        const m = poMatch(t, r, i), w = poWinner(t, r, i), y = cy(r, i), x = cx(r) + COL;
+        const col = w && w !== 'BYE' ? (done && w === champ ? P.gold : P.wireOn) : P.wire;
+        if (!(r === 1 && isBye(m))) wire(r < R ? [[x, y], [x + GAP / 2, y], [x + GAP / 2, cy(r + 1, i >> 1)]] : [[x, y], [x + GAP, y]], col, r > 1 && isBye(m));
+        if (r === 1) continue;
+        const f0 = poMatch(t, r - 1, 2 * i), f1 = poMatch(t, r - 1, 2 * i + 1);
+        if (r === 2 && isBye(f0) && isBye(f1)) continue;  // оба пришли без боя: входящей линии нет
+        const fa = poWinner(t, r - 1, 2 * i), fb = poWinner(t, r - 1, 2 * i + 1);
+        wire([[cx(r) - GAP / 2, y], [cx(r), y]], done && (m.a === champ || m.b === champ) ? P.gold : (fa && fa !== 'BYE') || (fb && fb !== 'BYE') ? P.wireOn : P.wire, false);
+      }
+    }
+    for (let r = 1; r <= R; r++) {
+      for (let i = 0; i < size / Math.pow(2, r); i++) {
+        const m = poMatch(t, r, i);
+        if (r === 1 && isBye(m)) continue;  // пропуск первого раунда не рисуем: игрок сразу во втором раунде с пометкой «без боя»
+        pdfCard(ctx, P, t, m, cx(r), cy(r, i) - CH / 2, COL, ROW, o);
+      }
+    }
+    const x0 = cx(R + 1), won = !!champ, ch = won ? 156 : 140, y0 = cy(R, 0) - ch / 2;
+    if (won) { rrect(ctx, x0, y0, CUP, ch, 6); ctx.fillStyle = P.goldWash; ctx.fill(); ctx.strokeStyle = P.goldLine; ctx.lineWidth = 1; ctx.stroke(); }
+    else { ctx.save(); ctx.setLineDash([6, 5]); ctx.strokeStyle = P.wire; ctx.lineWidth = 1; rrect(ctx, x0 + 0.5, y0 + 0.5, CUP - 1, ch - 1, 6); ctx.stroke(); ctx.restore(); }
+    pdfCup(ctx, x0 + CUP / 2 - 20, y0 + 18, 40, won ? P.gold : P.ash);
+    ctx.textAlign = 'center';
+    if (won) {
+      ctx.font = '600 14px ' + P.text; ctx.fillStyle = P.gold; ctx.fillText('Чемпион', x0 + CUP / 2, y0 + 80);
+      ctx.font = '800 20px ' + P.text; ctx.fillText(fitText(ctx, nameOf(t, champ), CUP - 24), x0 + CUP / 2, y0 + 110);
+    } else {
+      ctx.font = '600 14px ' + P.text; ctx.fillStyle = P.ash;
+      ctx.fillText('Чемпион пока', x0 + CUP / 2, y0 + 82); ctx.fillText('неизвестен', x0 + CUP / 2, y0 + 102);
+    }
+    ctx.textAlign = 'left';
+    return {c, w: W, h: H};
+  }
+  function drawGroupsPdf(t, P) {  // групповой этап, сетки ещё нет: таблицы групп
+    const n = t.groups.length, cols = n <= 1 ? 1 : n <= 4 ? 2 : 3;
+    const CW = cols === 1 ? 640 : 470, GX = 28, GY = 28, M = 48, HEAD = 118, TH = 56, HR = 34, ROW = 42;
+    const cards = t.groups.map((g) => ({g, info: groupInfo(t, g)}));
+    const cardH = (x) => TH + HR + x.info.rows.length * ROW + 12;
+    const pos = [];
+    let y = M + HEAD + 10;
+    for (let k = 0; k < n; k += cols) {
+      const row = cards.slice(k, k + cols), hh = Math.max(...row.map(cardH));
+      row.forEach((x, j) => pos.push({x, left: M + j * (CW + GX), top: y, hh}));
+      y += hh + GY;
+    }
+    const W = M * 2 + cols * CW + (cols - 1) * GX, H = y - GY + M;
+    const {c, ctx} = pdfCanvas(W, H);
+    ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H);
+    pdfHead(ctx, P, t, M, M, W - 2 * M);
+    pos.forEach(({x: {g, info}, left, top, hh}) => {
+      rrect(ctx, left, top, CW, hh, 6); ctx.fillStyle = P.panel; ctx.fill(); ctx.strokeStyle = P.line; ctx.lineWidth = 1; ctx.stroke();
+      const gc = P.g[(gIdx(g.id) || 1) - 1];
+      rrect(ctx, left + 18, top + 14, 30, 30, 5); ctx.fillStyle = gc; ctx.fill();
+      ctx.fillStyle = P.bg; ctx.font = '900 21px ' + P.display; ctx.textAlign = 'center'; ctx.fillText(g.id, left + 33, top + 30); ctx.textAlign = 'left';
+      ctx.fillStyle = P.bone; ctx.font = '800 28px ' + P.display; ctx.fillText(n === 1 ? 'Группа' : 'Группа ' + g.id, left + 58, top + 30);
+      const showPl = !info.done, nums = [showPl ? ['Игры', 'pl'] : null, ['Победы', 'w'], ['★', 's'], ['%', 'p']].filter(Boolean);
+      const NW = 64, xr = (j) => left + CW - 18 - (nums.length - 1 - j) * NW;  // правый край каждой колонки с числами
+      const hy = top + TH + HR / 2;
+      ctx.font = '600 13px ' + P.text; ctx.fillStyle = P.ash;
+      ctx.fillText('Участник', left + 62, hy);
+      ctx.textAlign = 'right'; nums.forEach(([lab], j) => ctx.fillText(lab, xr(j), hy)); ctx.textAlign = 'left';
+      ctx.fillStyle = P.line; ctx.fillRect(left + 12, top + TH + HR, CW - 24, 1);
+      let place = 0;
+      info.rows.forEach((r, i) => {
+        const ry = top + TH + HR + i * ROW, cy = ry + ROW / 2;
+        const q = info.complete && !r.dq && place < 2;
+        if (!r.dq) place++;
+        if (q) { ctx.fillStyle = P.okWash; ctx.fillRect(left + 1, ry + 1, CW - 2, ROW - 1); ctx.fillStyle = P.ok; ctx.fillRect(left + 1, ry + 1, 4, ROW - 1); }
+        if (i) { ctx.fillStyle = P.line; ctx.fillRect(left + 12, ry, CW - 24, 1); }
+        if (!r.dq && info.played) {
+          const med = place === 1 ? P.gold : place === 2 ? P.silver : null;
+          if (med) { ctx.beginPath(); ctx.arc(left + 34, cy, 14, 0, Math.PI * 2); ctx.fillStyle = med; ctx.fill(); }
+          ctx.fillStyle = med ? P.bg : P.ash; ctx.font = '800 17px ' + P.display; ctx.textAlign = 'center'; ctx.fillText(String(place), left + 34, cy + 1); ctx.textAlign = 'left';
+        }
+        let rw = 0;
+        ctx.textAlign = 'right';
+        nums.forEach(([, key], j) => {
+          ctx.font = (key === 'w' ? 700 : 500) + ' 15.5px ' + P.text;
+          ctx.fillStyle = r.dq ? P.faint : key === 'w' ? P.bone : P.ash;
+          ctx.fillText(String(r[key]), xr(j), cy + 1);
+        });
+        ctx.textAlign = 'left';
+        const nx = left + 62, nmax = xr(0) - NW + 14 - nx;
+        if (r.dq) {
+          const why = outWhy(t, r.id);
+          ctx.font = '600 13px ' + P.text; rw = ctx.measureText(why).width + 18;
+          ctx.fillStyle = P.outInk; ctx.textAlign = 'right'; ctx.fillText(why, nx + nmax, cy + 1); ctx.textAlign = 'left';
+        }
+        ctx.font = '600 16.5px ' + P.text; ctx.fillStyle = r.dq ? P.faint : P.bone;
+        ctx.fillText(fitText(ctx, r.name, nmax - rw), nx, cy + 1);
+      });
+    });
+    return {c, w: W, h: H};
+  }
+  function canvasJpeg(c) {
+    return new Promise((ok, fail) => {
+      if (c.toBlob) c.toBlob((b) => (b ? b.arrayBuffer().then((a) => ok(new Uint8Array(a)), fail) : fail(new Error('картинка не получилась'))), 'image/jpeg', 0.92);
+      else { const d = c.toDataURL('image/jpeg', 0.92); ok(b64d(d.slice(d.indexOf(',') + 1))); }
+    });
+  }
+  function pdfFromJpeg(jpg, pw, ph, wPt, hPt, title) {  // одностраничный PDF с одной картинкой: заголовок, страница, картинка JPEG
+    const enc = new TextEncoder(), parts = [], offs = [];
+    let len = 0;
+    const add = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+    const obj = (n, body) => { offs[n] = len; add(n + ' 0 obj\n'); body(); add('\nendobj\n'); };
+    const W = wPt.toFixed(2), H = hPt.toFixed(2), draw = 'q ' + W + ' 0 0 ' + H + ' 0 0 cm /Im0 Do Q';
+    const hex = '<FEFF' + Array.from({length: title.length}, (_, i) => title.charCodeAt(i).toString(16).padStart(4, '0')).join('').toUpperCase() + '>';
+    add('%PDF-1.4\n%âãÏÓ\n');
+    obj(1, () => add('<< /Type /Catalog /Pages 2 0 R >>'));
+    obj(2, () => add('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'));
+    obj(3, () => add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>'));
+    obj(4, () => { add('<< /Type /XObject /Subtype /Image /Width ' + pw + ' /Height ' + ph + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpg.length + ' >>\nstream\n'); add(jpg); add('\nendstream'); });
+    obj(5, () => add('<< /Length ' + draw.length + ' >>\nstream\n' + draw + '\nendstream'));
+    obj(6, () => add('<< /Title ' + hex + ' /Producer (Scarlet Agony) >>'));
+    const xref = len;
+    add('xref\n0 7\n0000000000 65535 f \n' + [1, 2, 3, 4, 5, 6].map((n) => String(offs[n]).padStart(10, '0') + ' 00000 n \n').join(''));
+    add('trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+    const out = new Uint8Array(len);
+    let at = 0;
+    parts.forEach((b) => { out.set(b, at); at += b.length; });
+    return out;
+  }
+  async function makePdf(fileName) {
+    if (live() && repo()) {  // перед печатью ещё раз берём файл турнира с GitHub: в PDF должна быть сетка как сейчас
+      try {
+        const res = await pull(!!token());
+        const got = Number(res.data && res.data.rev) || 0, have = DATA && SHA ? Number(DATA.rev) || 0 : -1, mine = Number(lsGet(REV_KEY)) || 0;
+        if (got >= have && got >= mine) { DATA = res.data; SHA = res.sha; STALE = false; NOTE = ''; }
+        else if (have < mine) throw Object.assign(new Error('GitHub ещё отдаёт прошлую версию турнира, нажми через пару секунд'), {stale: true});
+      } catch (e) { if (e.stale) throw e; }  // нет сети: рисуем то, что уже на экране
+    }
+    if (!DATA) DATA = embedded() || emptyData();
+    const t = tourOf(selMonth());
+    if (!t || t.stage === 'setup' || (!t.playoff && !t.groups.length)) throw new Error('сетки пока нет, сначала жеребьёвка');
+    const P = pdfPalette();
+    await pdfFonts(P);
+    const pic = t.playoff ? drawBracketPdf(t, P) : drawGroupsPdf(t, P);
+    const jpg = await canvasJpeg(pic.c);
+    rerender();
+    return new File([pdfFromJpeg(jpg, pic.c.width, pic.c.height, pic.w * 0.75, pic.h * 0.75, t.title)], fileName || 'Турнир.pdf', {type: 'application/pdf'});
+  }
   function stale() {  // PDF собирает GitHub при обновлении сайта: если турнир с тех пор менялся, вернуть время снимка в PDF
     const e = embedded(), a = e && e.updated_at, b = DATA && DATA.updated_at;
     return a && b && b > a ? a : null;
   }
   function safeRender(root) { ROOT = root; root.classList.add('tr'); rerender(); }
-  return {render: safeRender, onShow, hasFor, coverInfo, stale};
+  return {render: safeRender, onShow, hasFor, coverInfo, stale, makePdf};
 };
