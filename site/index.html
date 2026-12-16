@@ -1414,7 +1414,17 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     const st = kind === 'tour' && tour() ? tour().stale() : null;
     if (st) $('msg').append(h('span', {text: ' В этом PDF турнир на ' + when(st) + ', свежие результаты попадут в PDF после ближайшего обновления сайта (обычно до 20 минут).'}));
   }
+  async function exportTourPdf() {  // PDF турнира рисует сам браузер из свежего файла турнира: только сетка, без обложки
+    const btn = $('btn-tour-pdf');
+    if (!tour() || !tour().makePdf) { setMsg('PDF турнира не получился: вкладка турнира не загрузилась, обнови страницу.', 'err'); return; }
+    btn.disabled = true;
+    setMsg('Рисую PDF с сеткой…', 'busy');
+    try { const f = await tour().makePdf(pdfName('tour')); if (canShare(f)) offerPdf(f); else savePdf(f); }
+    catch (e) { console.error(e); setMsg('PDF не получился: ' + e.message, 'err'); }
+    btn.disabled = false;
+  }
   async function exportPdf(kind) {
+    if (kind === 'tour') { exportTourPdf(); return; }
     if (STATIC()) { downloadPdf(kind); return; }
     if (kind === 'cwl') { setMsg('Открываю печать только ЛВК: выбери «Сохранить как PDF».', 'busy'); printInBrowser('cwl'); return; }
     if (kind === 'tour') { setMsg('Открываю печать турнира: выбери «Сохранить как PDF».', 'busy'); printInBrowser('tour'); return; }
@@ -1594,7 +1604,7 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     $('btn-tour-pdf').addEventListener('click', () => exportPdf('tour'));
     $('month-pick').addEventListener('change', pickMonth);
     if (STATIC()) $('btn-refresh').title = 'Данные собираются сами каждые 30 минут, кнопка подгружает последнюю версию';
-    if (STATIC() && !PDF_MODE && TOUCH()) setTimeout(() => { loadPdf('all').catch(() => {}); if (CL()) loadPdf('cwl').catch(() => {}); if (tour() && tour().hasFor((B.meta || {}).month)) loadPdf('tour').catch(() => {}); }, 1500);
+    if (STATIC() && !PDF_MODE && TOUCH()) setTimeout(() => { loadPdf('all').catch(() => {}); if (CL()) loadPdf('cwl').catch(() => {}); }, 1500);  // PDF турнира не готовый, его рисует браузер по нажатию
     if (PDF_MODE) preparePdf();
     else if (PRINT) (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => setTimeout(fitPage, 60));
   }
