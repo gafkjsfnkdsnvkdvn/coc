@@ -60,7 +60,6 @@ DEFAULT_WEIGHTS = {
     "star": 1.0,              # за звезду, которую игрок принёс атакой (новые звёзды)
     "def_star": 1.0,          # минус за звезду, которую соперник взял на базе игрока
     "destruction_pct": 0.01,  # плюс за 1% разрушения в атаке, минус за 1% разрушения своей базы
-    "cwl_weight": 1.5,        # в рейтинге месяца войны ЛВК весят больше КВ
     "miss_cwl": 1.0,          # штраф за пропущенную атаку в ЛВК (сверх звёзд, которые игрок не принёс)
     "miss_war": 1.0,          # штраф за пропущенную атаку в КВ
     "kv_defense": 0.0,        # защита в КВ: 0 = не считается (только атаки), 1 = как в ЛВК
@@ -72,6 +71,15 @@ SHORT_PCT = 90      # «не хватило времени»: шла все 3:00
 FAST_FALL_S = 150   # базу снесли на 3 звезды за 2:30 или быстрее
 W = dict(DEFAULT_WEIGHTS)
 W.update(CFG.get("rating") or {})
+
+# Рейтинг месяца: шкала 0-100, у ЛВК и КВ свои потолки. Каждая часть это доля от максимума за месяц: сколько звёзд
+# игрок принёс из всех, что один игрок мог взять. Раньше очки просто складывались, и это было нечестно: в ЛВК из звёзд
+# вычитались отданные на базе (у лучшего выходило около нуля), в КВ не вычиталось ничего, и две трёшки в одной КВ
+# давали больше, чем вся ЛВК.
+MONTH = {"cwl": 60.0,      # потолок за ЛВК, в 1,5 раза больше КВ
+         "cwl_def": 10.0,  # сколько из них за оборону: звёзды, которые база сохранила клану
+         "kv": 40.0}       # потолок за КВ: только атаки
+MONTH.update(CFG.get("month") or {})
 
 # Рейтинговые бои (лиги игрока). Атаки за месяц умножаются на коэффициент лиги: в легендарных лигах есть
 # модификаторы (оборона сильнее, атакующие герои слабее), поэтому их атаки весят больше.
@@ -211,6 +219,18 @@ def t_iso(s):
     return t.strftime("%Y-%m-%dT%H:%M:%SZ") if t else None
 
 
+def war_over(w, after_min=0):
+    """Время войны вышло (after_min: и прошло ещё столько минут)."""
+    e = parse_t(w.get("endTime"))
+    return bool(e and (datetime.now(timezone.utc) - e).total_seconds() >= after_min * 60)
+
+
+def war_state(w):
+    """Состояние войны с поправкой на часы: время вышло, значит закончена, даже если последний снимок снят раньше."""
+    st = w.get("state")
+    return "warEnded" if st == "inWar" and war_over(w) else st
+
+
 def hours_since(iso):
     t = datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     return (datetime.now(timezone.utc) - t).total_seconds() / 3600.0
@@ -227,6 +247,7 @@ def collect():
     msgs = []
     season = collect_cwl(clan, fetched, msgs)
     collect_kv(fetched, season, msgs)
+    finish_wars(fetched, msgs)
     save_json(os.path.join(DATA, "clan.json"), {"fetched_at": fetched, "clan": clan})
     track_members(clan, fetched, msgs)
     collect_member_battles(clan, fetched, msgs)
@@ -481,6 +502,64 @@ def collect_kv(fetched, season, msgs):
         save_json(os.path.join(DATA, "warlog.json"), {"fetched_at": fetched, "items": wl["items"]})
 
 
+ARCHIVE = "https://api.clashk.ing"   # ClashKing: открытый архив войн Clash of Clans, ключ не нужен
+
+
+def archive_war(w):
+    """Полный итог войны из архива: точный счёт и все атаки до последней секунды. None, если его там нет."""
+    try:
+        req = urllib.request.Request("%s/v2/war/%s/previous/%s" % (ARCHIVE, q(CLAN), w["endTime"]),
+                                     headers={"Accept": "application/json", "User-Agent": "scarlet-agony-stats"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            full = json.loads(r.read().decode("utf-8"))
+        us, them = our_side(full)
+        mine, foe = our_side(w)
+        same = us and them.get("tag") == foe.get("tag") and \
+            abs((parse_t(full["endTime"]) - parse_t(w["endTime"])).total_seconds()) < 3600
+        # архив не должен знать меньше, чем наш последний снимок
+        if same and full.get("state") == "warEnded" and them.get("members") and count_attacks(us) >= count_attacks(mine):
+            return full
+    except Exception as e:
+        print("Архив войн не ответил: %s" % e)
+    return None
+
+
+def count_attacks(side):
+    return sum(len(m.get("attacks") or []) for m in side.get("members", []))
+
+
+def finish_wars(fetched, msgs):
+    """Закрыть КВ, конец которых мы не застали. Клан сразу начинает следующую войну, игра отдаёт уже её, а у прошлой
+    остаётся снимок «идёт» без последних атак. Итог берём из архива ClashKing; если там войны нет, то счёт из журнала
+    войн игры, тогда известны не все атаки (partial) и пропуски за эту войну никому не ставим."""
+    log = (load_json(os.path.join(DATA, "warlog.json")) or {}).get("items", [])
+    for f in sorted(glob.glob(os.path.join(WARS, "war_*.json"))):
+        w = load_json(f, {})
+        us, them = our_side(w)
+        if not us or is_friendly(w) or not war_over(w, 10) or (w.get("state") == "warEnded" and not w.get("partial")):
+            continue
+        if w.get("final_try") and hours_since(w["final_try"]) < 1:
+            continue  # только что пробовали
+        full = archive_war(w)
+        if full:
+            full.update({"fetched_at": fetched, "final_from": "clashking"})
+            save_json(f, full)
+            msgs.append("закрыта КВ против %s" % them.get("name"))
+            continue
+        w["final_try"] = fetched
+        x = next((x for x in log if (x.get("opponent") or {}).get("tag") == them.get("tag") and x.get("endTime") and
+                  abs((parse_t(x["endTime"]) - parse_t(w["endTime"])).total_seconds()) < 6 * 3600), None)
+        if x and w.get("state") == "inWar":
+            for side, src in ((us, x["clan"]), (them, x["opponent"])):
+                side["stars"] = src.get("stars", side.get("stars", 0))
+                side["destructionPercentage"] = src.get("destructionPercentage", side.get("destructionPercentage", 0.0))
+            known = count_attacks(us)
+            us["attacks"] = max(known, x["clan"].get("attacks") or 0)
+            w.update({"state": "warEnded", "partial": us["attacks"] > known})
+            msgs.append("итог КВ против %s взят из журнала войн" % them.get("name"))
+        save_json(f, w)
+
+
 # ---------------------------------------------------------------- общие правила
 
 LEAGUE_RU = {"Bronze League": "Бронзовая лига", "Silver League": "Серебряная лига",
@@ -678,7 +757,7 @@ def defense_rows(w, us, them, typ, label, rnd=None):
     """Как держалась каждая наша база в одной войне (по лучшей атаке соперника)."""
     names = {m["tag"]: m["name"] for m in them.get("members", [])}
     pos_us, pos_them = lineup_pos(us.get("members", [])), lineup_pos(them.get("members", []))
-    ended = w.get("state") == "warEnded"
+    ended = war_state(w) == "warEnded"
     end = t_iso(w.get("endTime"))
     rows = []
     for m in us.get("members", []):
@@ -958,11 +1037,15 @@ def month_wars(month):
 
 def month_tables(month):
     P, war_rows, attack_rows, kv_defense = {}, [], [], []
+    top = {"cwl": 0, "kv": 0}   # сколько звёзд один игрок мог взять за месяц: по 3 за каждую положенную атаку
     for typ, w, us, them in month_wars(month):
         cwl = typ == "ЛВК"
         k = "cwl" if cwl else "kv"
-        ended = w.get("state") == "warEnded"
+        ended = war_state(w) == "warEnded"
+        final = w.get("state") == "warEnded"   # итог точный, а не по последнему снимку
         apm = 1 if cwl else (w.get("attacksPerMember") or 2)
+        if ended:
+            top[k] += 3 * apm
         end = t_iso(w.get("endTime"))
         mine = {}
         for a in war_attacks(us, them):
@@ -975,30 +1058,38 @@ def month_tables(month):
             s = P.setdefault(m["tag"], {"tag": m["tag"], "name": m["name"], "th": m.get("townhallLevel")})
             s["name"], s["th"] = m["name"], m.get("townhallLevel") or s.get("th")
             for kk in ("cwl", "kv"):
-                for f in MW_SUMS + ("wars", "points"):
+                for f in MW_SUMS + ("wars", "points", "live"):
                     s.setdefault(f + "_" + kk, 0)
             x = member_war(m, mine.get(m["tag"], []), apm, ended)
+            if ended and (not final or w.get("partial")):
+                x["missed"] = 0   # последние атаки этой войны неизвестны, пропуск не ставим
             if not ended and x["pending"]:
                 s["pending_" + k] += x["pending"]
                 continue
             s["wars_" + k] += 1
+            if not ended:
+                s["live_" + k] += 3 * apm   # идущая война засчитывается тому, кто в ней уже всё отатаковал
             for f in MW_SUMS:
                 s[f + "_" + k] += x[f]
             s["points_" + k] += war_points(x) if cwl else war_points_kv(x)
         war_rows.append({
-            "type": typ, "end": end, "state": STATE_RU.get(w.get("state")), "opponent": them.get("name"),
+            "type": typ, "end": end, "state": STATE_RU.get(war_state(w)), "opponent": them.get("name"),
             "our_stars": us.get("stars", 0), "their_stars": them.get("stars", 0),
             "our_destruction": r1(us.get("destructionPercentage", 0.0)),
             "their_destruction": r1(them.get("destructionPercentage", 0.0)),
             "our_attacks": us.get("attacks", 0), "attacks_possible": (w.get("teamSize") or 0) * apm,
-            "result": RESULT_RU[outcome(us, them)] if ended else STATE_RU.get(w.get("state"))})
+            "per_member": apm,
+            "result": RESULT_RU[outcome(us, them)] if final else STATE_RU.get(war_state(w))})
 
-    def rating(s, kinds):
-        pts = 0.0
-        for k in kinds:
-            pts += s["points_" + k] * (W["cwl_weight"] if k == "cwl" else 1.0)
-            pts -= s["missed_" + k] * (W["miss_cwl"] if k == "cwl" else W["miss_war"])
-        return round(pts, 2)
+    def month_points(s):
+        """Очки месяца: за ЛВК (атака и оборона) и за КВ (атака). Каждая часть от нуля до своего потолка."""
+        def part(k, stars):
+            mx = top[k] + s["live_" + k]
+            return max(0.0, stars / float(mx)) if mx else 0.0
+        cwl = (MONTH["cwl"] - MONTH["cwl_def"]) * part("cwl", s["new_cwl"] - s["missed_cwl"] * W["miss_cwl"]) + \
+            MONTH["cwl_def"] * part("cwl", 3 * s["def_hit_cwl"] - s["def_stars_cwl"])
+        kv = MONTH["kv"] * part("kv", s["new_kv"] - s["missed_kv"] * W["miss_war"])
+        return round(cwl, 1), round(kv, 1)
 
     def both(s, f):
         return s[f + "_cwl"] + s[f + "_kv"]
@@ -1008,7 +1099,8 @@ def month_tables(month):
     for s in P.values():
         n = both(s, "attacks")
         if n:  # в рейтинг входят только те, кто сделал хотя бы одну атаку
-            monthly.append(dict(s, att_cwl=s["attacks_cwl"], att_kv=s["attacks_kv"], attacks=n,
+            pc, pk = month_points(s)
+            monthly.append(dict(s, pts_cwl=pc, pts_kv=pk, att_cwl=s["attacks_cwl"], att_kv=s["attacks_kv"], attacks=n,
                                 missed=both(s, "missed"), stars=both(s, "stars"), new_stars=both(s, "new"),
                                 def_stars=round(s["def_stars_cwl"] + kvd * s["def_stars_kv"]),
                                 contribution=round(both(s, "new") - s["def_stars_cwl"] - kvd * s["def_stars_kv"]),
@@ -1017,14 +1109,16 @@ def month_tables(month):
                                 avg_stars=round(both(s, "stars") / float(n), 2),
                                 three_rate=round(100.0 * both(s, "threes") / n),
                                 avg_destruction=r1(both(s, "atk_destr") / float(n)),
-                                rating=rating(s, ("cwl", "kv"))))
+                                rating=round(pc + pk, 1)))
         if s["attacks_kv"]:
-            kv.append(dict(s, contribution_kv=round(s["new_kv"] - kvd * s["def_stars_kv"]), rating_kv=rating(s, ("kv",)),
+            kv.append(dict(s, contribution_kv=round(s["new_kv"] - kvd * s["def_stars_kv"]),
+                           rating_kv=round(s["points_kv"] - s["missed_kv"] * W["miss_war"], 2),
                            avg_stars_kv=round(s["stars_kv"] / float(s["attacks_kv"]), 2),
                            three_rate_kv=round(100.0 * s["threes_kv"] / s["attacks_kv"]),
                            avg_destruction_kv=r1(s["atk_destr_kv"] / float(s["attacks_kv"]))))
-    monthly.sort(key=lambda r: (-r["rating"], -r["contribution"], r["fast_falls"],
-                                -(r["def_time_v_cwl"] + kvd * r["def_time_v_kv"]), -r["new_stars"]))
+    # при равных очках выше тот, кто больше принёс в ЛВК, потом всего, потом у кого больше разрушение
+    monthly.sort(key=lambda r: (-r["rating"], -r["new_cwl"], -r["new_stars"],
+                                -(r["atk_destr_cwl"] + r["atk_destr_kv"]), r["fast_falls"]))
     for i, r in enumerate(monthly, 1):
         r["place"] = i
     kv.sort(key=lambda r: (-r["rating_kv"], -r["contribution_kv"], r["fast_fall_kv"],
@@ -1172,7 +1266,7 @@ def compute_tables(month=None):
         "best_attacks": best["attacks"] if best else None,
         "players": len(tables["monthly"]), "wars_cwl": sum(1 for w in tables["wars"] if w["type"] == "ЛВК"),
         "wars_kv": sum(1 for w in tables["wars"] if w["type"] == "КВ"),
-        "kv_defense": W["kv_defense"], "cwl_weight": W["cwl_weight"], "cwl_size": CWL_SIZE,
+        "kv_defense": W["kv_defense"], "points": MONTH, "cwl_size": CWL_SIZE,
         "ranked_coef": RANKED["coef"], "ranked_other": RANKED["other"]}]
     fetched = max([x["fetched_at"] for x in seasons] + [(load_json(os.path.join(DATA, "clan.json")) or {})
                                                          .get("fetched_at", "")])
@@ -1350,7 +1444,6 @@ def excel(month=None, path=None, sample=False):
                 "по лучшей атаке соперника по базе игрока; звезда в защите весит столько же, сколько в атаке"),
                ("destruction_pct", "За 1% разрушения",
                 "плюс за разрушение в атаке, минус за разрушение своей базы; различает равных по звёздам"),
-               ("cwl_weight", "Вес войн ЛВК в рейтинге месяца", "очки за войны ЛВК умножаются на это число, ЛВК важнее КВ"),
                ("miss_cwl", "Штраф за пропуск атаки в ЛВК", "сверх звёзд, которые игрок не принёс"),
                ("miss_war", "Штраф за пропуск атаки в КВ", "за каждую несделанную атаку из положенных"),
                ("kv_defense", "Защита в КВ", "0 = в КВ считаются только атаки, 1 = защита считается как в ЛВК")]
@@ -1408,11 +1501,7 @@ def excel(month=None, path=None, sample=False):
         put(ws, r, 9, '=IF(C{r}+D{r}=0,"",X{r}/(C{r}+D{r}))'.format(r=r), "pct")
         put(ws, r, 10, p["timeouts"], color=WARN if p["timeouts"] else INK)
         put(ws, r, 11, p["fast_falls"], color=BAD if p["fast_falls"] else INK)
-        put(ws, r, 12, "=(P{r}*{s}-R{r}*{d}+(T{r}-V{r})*{p})*{c}+(Q{r}*{s}-S{r}*{d}*{k}+(U{r}-W{r}*{k})*{p})"
-                       "-N{r}*{mc}-O{r}*{mw}".format(r=r, s=ref["star"], d=ref["def_star"], p=ref["destruction_pct"],
-                                                    c=ref["cwl_weight"], mc=ref["miss_cwl"], mw=ref["miss_war"],
-                                                    k=ref["kv_defense"]),
-            "dec2", bold=True)
+        put(ws, r, 12, p["rating"], "dec2", bold=True)   # шкала 0-100, считает month_points
         for c, v in enumerate((p["missed_cwl"], p["missed_kv"], p["new_cwl"], p["new_kv"], p["def_stars_cwl"],
                                p["def_stars_kv"], p["atk_destr_cwl"], p["atk_destr_kv"], p["def_destr_cwl"],
                                p["def_destr_kv"], p["threes"]), 14):
