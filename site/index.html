@@ -242,10 +242,60 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 
 .agrid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 36px; align-items: start; }
 .switch { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; color: var(--ash); font-size: 13.5px; }
-.dist { display: flex; height: 28px; overflow: hidden; margin: 0 0 8px; }
-.dist span { display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 700; color: var(--bone); min-width: 0; overflow: hidden; white-space: nowrap; }
-.dist-l { display: flex; gap: 16px; flex-wrap: wrap; color: var(--ash); font-size: 13px; margin: 0 0 14px; }
-.dist-l i { display: inline-block; width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px; }
+/* Трёшки, двушки, однушки: одни цвета на всём сайте (зелёный, жёлтый, красный, как в «Рейтинговых боях») */
+:root { --s3: var(--hl-good); --s3-ink: #93e2bd; --s3-bg: rgb(92 199 149 / .17);
+        --s2: var(--hl-mid); --s2-ink: #f6d383; --s2-bg: rgb(242 193 78 / .15);
+        --s1: var(--scarlet-mark); --s1-ink: var(--scarlet-ink); --s1-bg: var(--wash);
+        --s0: var(--edge); --s0-ink: var(--ash); --s0-bg: transparent; }
+.ss { margin: 0 0 24px; }
+.ss-bar { display: flex; gap: 3px; height: 10px; margin: 0 0 4px; }
+.ss-bar i { display: block; min-width: 3px; }
+.ss-bar .s3 { background: var(--s3); } .ss-bar .s2 { background: var(--s2); } .ss-bar .s1 { background: var(--s1); } .ss-bar .s0 { background: var(--s0); }
+.ss-in { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border-bottom: 1px solid var(--rule-strong); }
+.ss-c { padding: 16px 20px 18px; border-left: 1px solid var(--rule); min-width: 0; }
+.ss-c:first-child { padding-left: 0; border-left: 0; }
+.ss-c svg { display: block; width: 74px; height: 32px; }
+.ss-c svg .f { fill: currentColor; stroke: currentColor; } .ss-c svg .e { fill: none; stroke: var(--rule-strong); }
+.ss-c .n { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; font: 800 50px/1 var(--display); color: var(--bone); font-variant-numeric: tabular-nums; }
+.ss-c .n small { font: 800 26px/1 var(--display); color: inherit; }
+.ss-c .k { color: var(--ash); font-size: 14px; margin-top: 4px; }
+.ss-c.s3 svg, .ss-c.s3 small { color: var(--s3); } .ss-c.s2 svg, .ss-c.s2 small { color: var(--s2); }
+.ss-c.s1 svg, .ss-c.s1 small { color: var(--s1-ink); } .ss-c.s0 small { color: var(--ash); }
+/* одна атака: цвет и цифра, процент только если это не трёшка */
+.at { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 3px; font-size: 13.5px; font-weight: 700; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.at em { font-style: normal; font-weight: 500; opacity: .85; }
+.at.s3 { background: var(--s3-bg); color: var(--s3-ink); } .at.s2 { background: var(--s2-bg); color: var(--s2-ink); }
+.at.s1 { background: var(--s1-bg); color: var(--s1-ink); } .at.s0 { color: var(--s0-ink); box-shadow: inset 0 0 0 1px var(--rule-strong); }
+.at.none { color: var(--faint); font-weight: 400; }
+.cells .s3 { background: var(--s3-bg); color: var(--s3-ink); } .cells .s2 { background: var(--s2-bg); color: var(--s2-ink); } .cells .s1 { background: var(--s1-bg); color: var(--s1-ink); }
+/* атаки КВ по войнам: свёрнуты, внутри строка на игрока */
+.wars-l { border-top: 1px solid var(--rule-strong); }
+.war { border-bottom: 1px solid var(--rule); }
+.war summary { display: grid; grid-template-columns: 52px minmax(0, 1fr) 257px 92px 76px 14px; align-items: center; gap: 6px 18px; padding: 12px 4px; cursor: pointer; list-style: none; }
+.war summary::-webkit-details-marker { display: none; }
+.war summary:hover { background: #1d1917; }
+.war summary .d { color: var(--ash); font-variant-numeric: tabular-nums; }
+.war summary bdi { font-weight: 600; font-size: 15.5px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.war summary .sc { font: 800 24px/1 var(--display); font-variant-numeric: tabular-nums; text-align: right; }
+.war summary .chip { justify-self: start; }
+.war summary .mini { display: grid; grid-template-columns: repeat(4, 60px); gap: 5px; }
+.war summary::after { content: ""; width: 8px; height: 8px; border: solid var(--ash); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); justify-self: center; }
+.war[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.war-p { list-style: none; margin: 0 0 20px; padding: 0 4px; columns: 2; column-gap: 44px; }
+.war-p li { display: grid; grid-template-columns: 26px minmax(0, 1fr) 74px 74px; align-items: center; gap: 0 8px; padding: 6px 0; border-bottom: 1px solid var(--rule); break-inside: avoid; }
+.war-p .no { color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+.war-p bdi { font-weight: 600; font-size: 14.5px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.war-p.one li { grid-template-columns: 26px minmax(0, 1fr) 74px; }
+@media (max-width: 760px) {
+  .ss-in { grid-template-columns: 1fr 1fr; }
+  .ss-c { padding: 14px 0 14px 14px; } .ss-c:nth-child(odd) { padding-left: 0; border-left: 0; } .ss-c:nth-child(n+3) { border-top: 1px solid var(--rule); }
+  .ss-c .n { font-size: 42px; } .ss-c .n small { font-size: 23px; }
+  .war summary { grid-template-columns: 42px minmax(0, 1fr) auto auto 14px; gap: 8px 10px; }
+  .war summary .mini { grid-column: 2 / -1; grid-row: 2; }
+  .war-p { columns: 1; }
+}
+body.print .ss-bar { height: 14px; } body.print .ss-c .n { font-size: 64px; } body.print .ss-c .n small { font-size: 34px; } body.print .ss-c .k { font-size: 16px; }
+body.print .ss-c svg { width: 92px; height: 40px; }
 .callout { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px 16px; margin: 0 0 14px; background: var(--coal); border: 1px solid var(--rule); box-shadow: inset 3px 0 0 var(--scarlet-mark); }
 .callout b { color: var(--scarlet-ink); margin-right: 4px; }
 .callout .watch { flex-basis: 100%; color: var(--ash); font-size: 13.5px; }
@@ -376,6 +426,7 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 
   .t .chip { height: 22px; padding: 0 6px; font-size: 12.5px; }
   .opt { display: none; }
   .t th, .t td { padding-left: 7px; padding-right: 7px; }
+  .t th { min-width: 0 !important; }
   .t td.name { max-width: 9em; }
   .t td.wrap { min-width: 0; white-space: normal; }
   .tags, .bb .tr, .bar .tr { display: none; }
@@ -544,7 +595,15 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     <div class="tab-head"><h1>Как считается</h1><p>Оценки, рейтинги и награды</p></div>
     <div class="card method">
       <h3>Месяц и лучший игрок месяца</h3>
-      <p>Месяц идёт с 1-го числа (в этот день открывается регистрация на ЛВК) до 1-го числа следующего месяца. Лучший игрок месяца: первый в рейтинге месяца, где вместе считаются ЛВК и КВ. Войны ЛВК весят в <b id="m-cwlw">1,5</b> раза больше КВ. Рейтинговые бои в рейтинг месяца не входят.</p>
+      <p>Месяц идёт с 1-го числа (в этот день открывается регистрация на ЛВК) до 1-го числа следующего месяца. Лучший игрок месяца: первый в рейтинге месяца, где вместе считаются ЛВК и КВ. Рейтинговые бои в рейтинг месяца не входят.</p>
+      <p><b>Рейтинг месяца</b> это очки от 0 до <span data-pt="all">100</span>. Каждая часть показывает, какую долю от максимума игрок взял за месяц:</p>
+      <ul>
+        <li><b>ЛВК, атака</b>, до <span data-pt="atk">50</span>: звёзды, которые игрок принёс. По 3★ во всех раундах дают все <span data-pt="atk">50</span>.</li>
+        <li><b>ЛВК, оборона</b>, до <span data-pt="def">10</span>: звёзды, которые база сохранила клану.</li>
+        <li><b>КВ</b>, до <span data-pt="kv">40</span>: звёзды, которые игрок принёс, максимум 6★ за войну. Защита в КВ не считается.</li>
+        <li>Пропущенная атака: минус одна звезда.</li>
+        <li>У ЛВК и КВ свои потолки, поэтому количеством КВ нельзя перебить ЛВК: кто не играл ЛВК, выше <span data-pt="kv">40</span> не поднимется.</li>
+      </ul>
       <h3>Вклад и рейтинг в ЛВК</h3>
       <p>Каждая звезда в войне либо принесена атакой, либо отдана на базе. Поэтому <b>вклад</b> игрока = звёзды, которые он принёс, минус звёзды, которые соперник взял на его базе. Сумма вкладов всего состава равна счёту войны: проиграли 36:38, значит вклады в сумме дают −2.</p>
       <ul>
@@ -568,7 +627,7 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
       </ul>
       <p>Метки рядом с оценкой: <span class="tag bad">снесли быстро ×1</span> базу взяли на 3★ за 2:30 или быстрее, пора менять базу; <span class="tag good">база держит</span> база отдаёт в среднем 1,5★ или меньше. Кто ещё не атаковал в идущем раунде, показано строкой над таблицей игроков.</p>
       <h3>КВ</h3>
-      <p>В КВ считаются только атаки: принесённые звёзды, разрушение и пропуски. Защита в КВ в рейтинг не входит. Дружеские войны не считаются.</p>
+      <p>В КВ считаются только атаки: принесённые звёзды, разрушение и пропуски. Защита в КВ в рейтинг не входит. Дружеские войны не считаются. Если сайт не застал конец войны, её итог и последние атаки берутся из открытого архива ClashKing.</p>
       <h3>Рейтинговые бои</h3>
       <p>Показывают, кто тренируется. <b>Приоритет на ЛВК</b> = атаки за месяц × коэффициент лиги: <span id="m-coef"></span>. В легендарных лигах оборона сильнее, а атакующие герои слабее, поэтому там атаки весят больше. <b>Кандидаты в состав ЛВК</b>: первые <span id="m-size">15</span> по приоритету среди тех, кто играл. «Активный»: сделал 80% лимита и больше, «Средне»: от 40%, «Мало играет»: меньше 40%.</p>
       <p>Неделя начинается в понедельник в 05:00 UTC и засчитывается в месяц, на который приходится её середина. Законченные недели берутся из истории лиг (игра помнит только 4 недели, поэтому сборщик копит их сам), идущая неделя считается по журналу боёв.</p>
@@ -590,6 +649,7 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
   const T = (k) => (B.tables && B.tables[k]) || [];
   const MO = () => T('month')[0] || {};
   const CL = () => T('clan')[0] || null;
+  const POINTS = () => MO().points || {cwl: 60, cwl_def: 10, kv: 40};  // потолки рейтинга месяца
   const STATIC = () => !!(B.meta && B.meta.static);  // сайт на GitHub Pages: без сервера, данные вшиты в страницу
 
   // ---------- форматирование
@@ -638,11 +698,7 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
   }
   function bar(value, max, label, cls) {
     const w = max ? Math.max(0, Math.min(100, 100 * Math.abs(value) / max)) : 0;
-    return h('span', {class: 'bar'}, h('span', {text: label === undefined ? num(value) : label}), h('span', {class: 'tr'}, h('i', {class: cls || '', style: 'width:' + w + '%'})));
-  }
-  function bbar(value, max, label) {  // полоска в обе стороны от нуля
-    const w = max ? Math.min(50, 50 * Math.abs(value) / max) : 0;
-    return h('span', {class: 'bb'}, h('b', {text: label}), h('span', {class: 'tr'}, h('i', {class: value >= 0 ? 'p' : 'n', style: 'width:' + w + '%'})));
+    return h('span', {class: 'bar'}, label instanceof Node ? label : h('span', {text: label === undefined ? num(value) : label}), h('span', {class: 'tr'}, h('i', {class: cls || '', style: 'width:' + w + '%'})));
   }
   const VERDICT = {'Лидер сезона': 'gold', 'Опора клана': 'solid-good', 'Надёжный': 'reliable', 'В минусе': 'warn', 'Под вопросом': 'warn',
                    'Слабое звено': 'bad', 'Ненадёжный': 'solid-bad', 'Мало данных': 'dashed'};
@@ -650,7 +706,6 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
                 'Устояла на 2 ★': 'good', 'Устояла': 'solid-good', 'Не атаковали': 'muted', 'Пока не атаковали': 'muted'};
   const RESULT = {'Победа': 'good', 'Поражение': 'bad', 'Ничья': 'neutral', 'Идёт': 'blue', 'Подготовка': 'muted', 'Завершена': 'neutral', 'Скоро': 'muted'};
   const ACT = {'Активный': 'good', 'Средне': 'neutral', 'Мало играет': 'warn', 'Не играет': 'bad'};
-  const STARCOL = {3: 'var(--bone)', 2: 'var(--opp)', 1: '#7a2a31', 0: 'var(--scarlet)'};
   const verdictChip = (v, title) => v ? chip(v, VERDICT[v] || 'neutral', title) : h('span', {class: 'mut', text: '–'});
   function noteTags(notes) {  // заметки к оценке короткими метками
     if (!notes) return null;
@@ -742,17 +797,25 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     });
     return svg;
   }
-  function distBar(attacks) {  // одна полоска: сколько атак на 3, 2, 1 и 0 звёзд
+  // ---------- трёшки, двушки, однушки
+  const STAR_D = 'M12 2.6l2.8 6.1 6.6.7-4.9 4.5 1.4 6.5L12 17.1l-5.9 3.3 1.4-6.5-4.9-4.5 6.6-.7z';
+  function starTrio(n) {  // три звезды, средняя крупнее; незаработанные только контуром
+    const one = (x, y, k, on) => s('path', {d: STAR_D, class: on ? 'f' : 'e', transform: 'translate(' + x + ' ' + y + ') scale(' + k + ')', 'stroke-width': on ? 1.6 : 1.8, 'stroke-linejoin': 'round'});
+    return s('svg', {viewBox: '0 0 74 32', 'aria-hidden': 'true'}, one(0, 8, 0.95, n >= 1), one(22.5, 0, 1.2, n >= 2), one(51, 8, 0.95, n >= 3));
+  }
+  const stCls = (n) => 's' + Math.max(0, Math.min(3, Number(n) || 0));
+  function starSplit(attacks) {  // сколько атак на 3, 2, 1 и 0 звёзд
     const total = attacks.length;
     if (!total) return null;
-    const parts = [3, 2, 1, 0].map((st) => ({st, n: attacks.filter((a) => Number(a.stars) === st).length})).filter((p) => p.n);
-    return h('div', null,
-      h('div', {class: 'dist'}, parts.map((p) => h('span', {style: 'flex:' + p.n + ';background:' + STARCOL[p.st] + ';color:' + (p.st >= 2 ? 'var(--soot)' : 'var(--bone)'), title: p.st + '★: ' + p.n, text: p.n / total >= 0.08 ? p.st + '★ ' + Math.round(100 * p.n / total) + '%' : ''}))),
-      h('div', {class: 'dist-l'}, [3, 2, 1, 0].map((st) => {
-        const n = attacks.filter((a) => Number(a.stars) === st).length;
-        return h('span', null, h('i', {style: 'background:' + STARCOL[st]}), st + '★: ' + n + ' (' + Math.round(100 * n / total) + '%)');
-      })));
+    const parts = [[3, 'трёшки'], [2, 'двушки'], [1, 'однушки'], [0, 'без звёзд']]
+      .map(([st, name]) => ({st, name, n: attacks.filter((a) => Number(a.stars) === st).length})).filter((p) => p.n || p.st);
+    return h('div', {class: 'ss'},
+      h('div', {class: 'ss-bar', 'aria-hidden': 'true'}, parts.filter((p) => p.n).map((p) => h('i', {class: stCls(p.st), style: 'flex:' + p.n}))),
+      h('div', {class: 'ss-in'}, parts.map((p) => h('div', {class: 'ss-c ' + stCls(p.st)}, starTrio(p.st),
+        h('div', {class: 'n'}, num(p.n), h('small', {text: Math.round(100 * p.n / total) + '%'})), h('div', {class: 'k', text: p.name})))));
   }
+  const attTip = (a) => 'по №' + (a.defender_pos || '?') + ' ' + (a.defender || '') + (a.time ? ', ' + a.time : '') + ', новых звёзд: ' + num(a.new_stars);
+  const attChip = (a) => h('span', {class: 'at ' + stCls(a.stars), title: attTip(a)}, a.stars + '★', a.stars < 3 ? h('em', {text: pct(Math.floor(a.destruction))}) : null);
 
   // ---------- общие расчёты
   const verdictOf = (() => { let cache = null, src = null; return (tag) => { if (src !== B) { cache = {}; T('players').forEach((p) => { cache[p.tag] = p; }); src = B; } return cache[tag]; }; })();
@@ -789,7 +852,7 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     const root = $('month-root');
     const mo = MO(), mon = T('monthly').slice().sort((a, b) => a.place - b.place);
     const hasKv = (mo.wars_kv || 0) > 0;
-    const best = mon[0];
+    const best = mon[0], PT = POINTS();
     const out = [];
     out.push(h('div', {class: 'tab-head'}, h('h1', {text: 'Месяц, ' + (mo.month_name || '').toLowerCase()}),
       h('p', null, 'ЛВК и КВ вместе' + (mo.month === currentMonth() ? ', месяц ещё идёт' : ''))));
@@ -801,13 +864,13 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
           h('figcaption', {class: 'boss-tag'}, medal(1), h('bdi', {class: 'boss-name', text: best.name}))),
         h('div', {class: 'boss-body'},
           h('p', {class: 'boss-kicker'}, h('b', {text: 'Лучший игрок месяца'}), ', ' + (mo.month_name || '').toLowerCase() + (mo.month === currentMonth() ? ' на сегодня' : '') + '. ЛВК и КВ вместе.'),
-          h('div', {class: 'boss-figure'}, h('span', {class: 'big', text: num(best.rating, 2)}),
-            h('span', {class: 'lbl'}, 'рейтинг месяца', gap !== null ? [',', h('br'), 'отрыв от второго +' + num(gap, 2)] : null)),
-          h('dl', {class: 'boss-stats'}, [['вклад', signed(best.contribution)], ['атаки', num(best.attacks)], ['★' + NB + 'принёс', num(best.new_stars)],
+          h('div', {class: 'boss-figure'}, h('span', {class: 'big', text: num(best.rating, 1)}),
+            h('span', {class: 'lbl'}, 'из ' + num(PT.cwl + PT.kv) + ', рейтинг месяца', gap !== null ? [',', h('br'), 'отрыв от второго +' + num(gap, 1)] : null)),
+          h('dl', {class: 'boss-stats'}, [['ЛВК, из ' + num(PT.cwl), num(best.pts_cwl, 1)], ['КВ, из ' + num(PT.kv), num(best.pts_kv, 1)], ['★' + NB + 'принёс', num(best.new_stars)],
             ['трёшки', pct(best.three_rate)], ['пропуски', num(best.missed)]].map(([k, v]) => h('div', null, h('dt', {text: k}), h('dd', {text: v})))),
           mon.length > 1 ? h('div', {class: 'chasers'}, h('h3', {text: 'Догоняют'}),
             h('ol', null, mon.slice(1, 5).map((r) => h('li', null, medal(r.place), h('bdi', {text: r.name, title: r.name}),
-              h('span', {class: 'num', text: num(r.rating, 2)}), h('span', {class: 'gap', text: '−' + num(best.rating - r.rating, 2)}))))) : null)));
+              h('span', {class: 'num', text: num(r.rating, 1)}), h('span', {class: 'gap', text: '−' + num(best.rating - r.rating, 1)}))))) : null)));
     } else {
       out.push(h('div', {class: 'card empty', text: (mo.month || '') < currentMonth() ? 'За этот месяц войн в данных нет: сбор начался в декабре 2026. Ниже только то, что есть.' : 'В этом месяце ещё никто не атаковал, лучший игрок появится после первых войн.'}));
     }
@@ -833,16 +896,17 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     // главная таблица
     const att = mon.reduce((a, r) => a + r.attacks, 0), brought = mon.reduce((a, r) => a + r.new_stars, 0);
     const given = mon.reduce((a, r) => a + r.def_stars, 0), missed = mon.reduce((a, r) => a + r.missed, 0);
-    const maxR = Math.max(1, ...mon.map((x) => Math.abs(x.rating)));
     if (mon.length) out.push(h('div', {class: 'sec'}, secHead('Рейтинг месяца: ЛВК и КВ', hint('главная таблица месяца')),
       h('p', {class: 'lead'}, 'Войн за месяц: ЛВК ' + num(mo.wars_cwl || 0) + ', КВ ' + num(mo.wars_kv || 0) + ', атак ' + num(att) + ', звёзд принесли ' + num(brought) + ', отдали в ЛВК ' + num(given) + ', пропусков ' + num(missed) +
-        '. Вклад = принесённые звёзды минус отданные на своей базе в ЛВК (в КВ защита не считается). Войны ЛВК весят в ' + coefTxt(mo.cwl_weight || 1.5) + ' раза больше.'),
+        '. ', h('b', {text: 'Рейтинг до ' + num(PT.cwl + PT.kv) + ' очков'}), ': ЛВК даёт до ' + num(PT.cwl) + ' (' + num(PT.cwl - PT.cwl_def) + ' за звёзды в атаке, ' + num(PT.cwl_def) + ' за оборону базы), КВ до ' + num(PT.kv) +
+        ' (звёзды в атаке). Очки это доля от максимума за месяц, поэтому без ЛВК выше ' + num(PT.kv) + ' не подняться.'),
       table([
         {title: 'Место', render: (r) => medal(r.place), align: 'c'},
         {title: 'Игрок', key: 'name', align: 'l', cls: 'name', sticky: true},
-        {title: 'Оценка ЛВК', align: 'l', render: (r) => { const p = verdictOf(r.tag); return p && p.attacks ? verdictChip(p.verdict, p.notes) : h('span', {class: 'mut', text: '–'}); }},
-        {title: 'Рейтинг', render: (r) => bbar(r.rating, maxR, num(r.rating, 2)), w: '150px'},
-        {title: 'Вклад', render: (r) => signed(r.contribution), cls: (r) => sCls(r.contribution), opt: true},
+        {title: 'Оценка ЛВК', align: 'l', render: (r) => { const p = verdictOf(r.tag); return p && p.attacks ? verdictChip(p.verdict, p.notes) : h('span', {class: 'mut', text: '–'}); }, opt: true},
+        {title: 'Рейтинг', render: (r) => bar(r.rating, PT.cwl + PT.kv, h('b', {text: num(r.rating, 1)}), 'g'), w: '120px'},
+        {title: 'ЛВК, из ' + num(PT.cwl), render: (r) => r.att_cwl || r.pts_cwl ? num(r.pts_cwl, 1) : '–', cls: (r) => r.pts_cwl ? '' : 'mut', tip: 'очки за ЛВК: звёзды в атаке и оборона базы'},
+        {title: 'КВ, из ' + num(PT.kv), render: (r) => r.att_kv || r.pts_kv ? num(r.pts_kv, 1) : '–', cls: (r) => r.pts_kv ? '' : 'mut', tip: 'очки за КВ: звёзды в атаке'},
         {title: '★' + NB + 'ЛВК', render: (r) => num(r.new_cwl), tip: 'звёзды, которые игрок принёс в ЛВК', opt: true},
         {title: '★' + NB + 'КВ', render: (r) => num(r.new_kv), hide: !hasKv, opt: true},
         {title: '★' + NB + 'отдал', render: (r) => num(r.def_stars), opt: true},
@@ -854,24 +918,14 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     out.push(clanMonth(mo));
     root.replaceChildren(...out);
   }
-  // клан за месяц: донат и состав (по снимкам состава при каждом сборе данных)
+  // клан за месяц: донат (по снимкам состава при каждом сборе данных)
   function clanMonth(mo) {
     const c = T('clan_month')[0];
     const wrap = h('div', {class: 'sec'}, secHead('Клан за месяц'));
-    if (!c) { wrap.append(h('p', {class: 'lead', text: 'За этот месяц данных нет: учёт состава и доната идёт с 14 декабря 2026.'})); return wrap; }
-    const live = mo.month === currentMonth();
-    const since = c.since && c.since.slice(0, 7) === mo.month ? 'Учёт идёт с ' + when(c.since) + ': донат за этот месяц взят из счётчика игры за сезон, а новичков игра без даты вступления не показывает, поэтому они считаются с начала учёта.' : '';
+    if (!c) { wrap.append(h('p', {class: 'lead', text: 'За этот месяц данных нет: учёт доната идёт с 14 декабря 2026.'})); return wrap; }
     wrap.append(h('div', {class: 'kpis'},
       kpi('Отдали войск', num(c.donated), c.top_donor ? 'больше всех: ' + c.top_donor + ', ' + num(c.top_donor_don) : 'задоначено за месяц'),
-      kpi('Получили войск', num(c.received), 'сколько попросили и получили'),
-      kpi('Вступили новички', num(c.joins), c.joins ? (live ? 'сейчас в клане: ' : 'остались в клане: ') + num(c.stayed) + ' из ' + num(c.joins) : 'пока никто'),
-      kpi('Ушли из клана', num(c.left), 'в клане ' + (live ? 'сейчас: ' : 'на конец месяца: ') + num(c.members_end))));
-    if (since) wrap.append(h('p', {class: 'lead', text: since}));
-    if ((c.joins_list || []).length) wrap.append(table([
-      {title: 'Новичок', key: 'name', align: 'l', cls: 'name'},
-      {title: 'Вступил', render: (r) => when(r.at), align: 'l'},
-      {title: live ? 'Сейчас' : 'На конец месяца', align: 'l', render: (r) => r.in_clan ? chip('в клане', 'good') : chip('ушёл', 'muted')},
-    ], c.joins_list, {bare: true}));
+      kpi('Получили войск', num(c.received), 'сколько попросили и получили')));
     return wrap;
   }
 
@@ -906,7 +960,7 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     return h('span', {class: 'cells'}, rounds.map((r) => {
       const a = mine.find((x) => x.round === r.round);
       if (a) {
-        const cls = a.stars === 3 ? 'gold' : a.stars === 2 ? 'neutral' : 'bad';
+        const cls = a.stars === 3 ? 's3' : a.stars === 2 ? 's2' : 's1';
         return h('span', {class: cls, text: a.stars, title: 'Раунд ' + r.round + ': ' + a.stars + '★, ' + pct(a.destruction) + ', ' + (a.time || '') + ', по №' + a.defender_pos + ' ' + a.defender});
       }
       if (defs.find((d) => d.round === r.round)) {
@@ -1045,7 +1099,7 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
         {title: 'Трёшки', render: (r) => pct(r.three_rate), opt: true},
         {title: 'Разрушение в атаке', render: (r) => pct(r.avg_destruction), opt: true},
       ], pl, {empty: 'Пока никто не атаковал в ЛВК'}),
-      played.length ? cellLegend([['gold', '3', 'трёшка'], ['neutral', '2', '2★'], ['bad', '1', '1★ или 0★'], ['solid-bad', '×', 'пропуск'], ['wait', '·', 'ещё не атаковал'], ['out', '', 'не был в составе']], 'opt') : null));
+      played.length ? cellLegend([['s3', '3', 'трёшка'], ['s2', '2', 'двушка'], ['s1', '1', 'однушка или 0★'], ['solid-bad', '×', 'пропуск'], ['wait', '·', 'ещё не атаковал'], ['out', '', 'не был в составе']], 'opt') : null));
     out.push(twoBlock);
     out.push(renderDefense(played));
     out.push(renderAttacks(played));
@@ -1132,8 +1186,7 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
         {title: '№', render: (a) => a.attacker_pos ? num(a.attacker_pos) : '', align: 'c'},
         {title: 'Игрок', key: 'attacker', align: 'l', cls: 'name'},
         {title: '→' + NB + '№', render: (a) => a.defender_pos ? num(a.defender_pos) : '', align: 'c', tip: 'номер базы соперника на карте'},
-        {title: 'Звёзды', render: (a) => h('span', null, stars(a.stars), a.new_stars < a.stars ? h('span', {class: 'mut', text: ' (+' + a.new_stars + ')', title: 'новых звёзд: ' + a.new_stars}) : null)},
-        {title: '%', render: (a) => pct(a.destruction)},
+        {title: 'Атака', align: 'l', render: attChip},
         {title: 'Время', render: (a) => a.time || ''},
         {title: 'Цель', key: 'defender', align: 'l', cls: 'opp', opt: true},
       ], list.slice().sort((a, b) => (a.attacker_pos || 99) - (b.attacker_pos || 99)), {bare: true, empty: 'Атак нет'}));
@@ -1152,9 +1205,30 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     return h('div', {class: 'sec'},
       secHead('Все атаки ЛВК', h('div', {class: 'filters no-print'}, h('span', {class: 'fl', text: 'Раунд'}), roundSel, h('span', {class: 'fl', text: 'Игрок'}), playerSel)),
       h('p', {class: 'lead'}, 'Кто кого атаковал: № нашего игрока на карте и № базы соперника.'),
-      distBar(list),
+      starSplit(list),
       groups.length ? h('div', {class: 'agrid'}, groups.map((g) => attackGroupTable('Раунд ' + g.r.round + ', ' + g.r.opponent + (g.r.state === 'Завершена' ? ', ' + num(g.r.our_stars) + ' : ' + num(g.r.their_stars) + ', ' + String(g.r.result || '').toLowerCase() : ', ' + String(g.r.state || '').toLowerCase()), g.list)))
         : h('div', {class: 'card empty', text: 'Атак пока нет'}));
+  }
+
+  // атаки КВ по войнам: каждая война свёрнута, внутри одна строка на игрока
+  function kvAttacks(att, wars) {
+    const byWar = {};
+    att.forEach((a) => { (byWar[a.end] = byWar[a.end] || []).push(a); });
+    return h('div', {class: 'sec no-print'}, secHead('Атаки по войнам', hint('нажми на войну, чтобы раскрыть')),
+      h('div', {class: 'wars-l'}, Object.keys(byWar).sort().reverse().map((end) => {
+        const list = byWar[end], w = wars.find((x) => x.end === end) || {}, per = w.per_member || 2, who = {};
+        list.slice().sort((a, b) => (a.order || 0) - (b.order || 0)).forEach((a) => {
+          (who[a.attacker_tag] = who[a.attacker_tag] || {name: a.attacker, pos: a.attacker_pos, hits: []}).hits.push(a);
+        });
+        const mini = [3, 2, 1, 0].map((st) => [st, list.filter((a) => a.stars === st).length]).filter(([st, n]) => n || st);
+        return h('details', {class: 'war', name: 'kv-war'},
+          h('summary', null, h('span', {class: 'd', text: ddmm(end)}), h('bdi', {text: w.opponent || list[0].opponent || ''}),
+            h('span', {class: 'mini'}, mini.map(([st, n]) => h('span', {class: 'at ' + stCls(st)}, st + '★', h('em', {text: n})))),
+            h('span', {class: 'sc', text: num(w.our_stars) + ' : ' + num(w.their_stars)}), chip(w.result, RESULT[w.result] || 'neutral')),
+          h('ol', {class: 'war-p' + (per === 1 ? ' one' : '')}, Object.values(who).sort((a, b) => (a.pos || 99) - (b.pos || 99)).map((p) => h('li', null,
+            h('span', {class: 'no', text: p.pos || ''}), h('bdi', {text: p.name, title: p.name}), p.hits.map(attChip),
+            p.hits.length < per ? h('span', {class: 'at none', text: '–', title: 'вторую атаку не сделал'}) : null))));
+      })));
   }
 
   // ---------- вкладка «КВ»
@@ -1189,9 +1263,10 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
           {title: 'Соперник', key: 'opponent', align: 'l', cls: 'name'},
           {title: 'Счёт', render: (r) => num(r.our_stars) + ' : ' + num(r.their_stars)},
           {title: 'Разрушение', render: (r) => pct(r.our_destruction) + ' : ' + pct(r.their_destruction), opt: true},
-          {title: 'Атак', render: (r) => num(r.our_attacks) + ' из ' + num(r.attacks_possible)},
+          {title: 'Атак', render: (r) => num(r.our_attacks) + ' из ' + num(r.attacks_possible), opt: true},
           {title: 'Итог', align: 'l', render: (r) => chip(r.result, RESULT[r.result] || 'neutral')},
         ], wars.slice().reverse(), {bare: true}))));
+    if (att.length) out.push(h('div', {class: 'sec'}, secHead('Трёшки, двушки, однушки', hint('все наши атаки за месяц')), starSplit(att)));
     out.push(h('div', {class: 'sec'}, secHead('Игроки КВ', hint('только атаки')),
       table([
         {title: 'Место', render: (r) => medal(r.place), align: 'c'},
@@ -1204,15 +1279,7 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
         {title: 'Трёшки', render: (r) => pct(r.three_rate_kv), opt: true},
         {title: 'Разрушение', render: (r) => pct(r.avg_destruction_kv), opt: true},
       ], kv, {empty: 'КВ в этом месяце пока не было'})));
-    if (att.length) {
-      const byWar = {};
-      att.forEach((a) => { (byWar[a.end] = byWar[a.end] || []).push(a); });
-      out.push(h('div', {class: 'sec'}, secHead('Все атаки КВ', null), distBar(att),
-        h('div', {class: 'agrid'}, Object.keys(byWar).sort().reverse().map((end) => {
-          const wr = wars.find((x) => x.end === end) || {};
-          return attackGroupTable(ddmm(end) + ', ' + (wr.opponent || byWar[end][0].opponent || '') + (wr.result ? ', ' + num(wr.our_stars) + ' : ' + num(wr.their_stars) + ', ' + String(wr.result).toLowerCase() : ''), byWar[end]);
-        }))));
-    }
+    if (att.length && !PRINT) out.push(kvAttacks(att, wars));  // только на сайте: в PDF для клана список атак не нужен
     root.replaceChildren(...out);
   }
 
@@ -1302,7 +1369,8 @@ body.print .anti .n, body.print .anti .num { font-size: 30px; }
     sel.replaceChildren(...(m.months || [m.month]).map((x) => new Option(names[Number(x.slice(5, 7)) - 1] + ' ' + x.slice(0, 4), x)));
     sel.value = m.month;
     const c = mo.ranked_coef || {};
-    $('m-cwlw').textContent = coefTxt(mo.cwl_weight || 1.5);
+    const PT = POINTS(), ptv = {all: PT.cwl + PT.kv, atk: PT.cwl - PT.cwl_def, def: PT.cwl_def, kv: PT.kv};
+    document.querySelectorAll('[data-pt]').forEach((el) => { el.textContent = num(ptv[el.dataset.pt]); });
     $('m-coef').textContent = 'Легенда I ×' + coefTxt(c['Legend League I']) + ', Легенда II ×' + coefTxt(c['Legend League II']) + ', Легенда III ×' + coefTxt(c['Legend League III']) + ', остальные ×' + coefTxt(mo.ranked_other);
     $('m-size').textContent = mo.cwl_size || 15;
   }
